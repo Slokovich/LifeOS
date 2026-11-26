@@ -1,0 +1,324 @@
+@* Stats.razor — pagina "Statistiche": le tue letture e quelle di un'altra persona (es. Fra) a confronto.
+   I dati arrivano da GET /api/stats/books (calcolati dal codice, nessuna IA).
+   I grafici sono SVG scritti direttamente qui: niente librerie né JavaScript (CLAUDE.md §6.1, §12.7). *@
+
+@page "/stats"
+@using System.Globalization
+@using LifeOS.Web.Models
+@inject HttpClient Http
+
+<PageTitle>Statistiche</PageTitle>
+
+<h1>Statistiche di lettura</h1>
+
+@* ─── Filtri: anno e persona con cui confrontarsi, in una riga sopra i grafici ─── *@
+<div class="d-flex flex-wrap gap-3 align-items-end mb-4">
+    <div>
+        <label class="form-label" for="year">Anno</label>
+        <select id="year" class="form-select" value="@year" @onchange="ChangeYearAsync">
+            @for (var y = DateTime.Today.Year; y >= DateTime.Today.Year - 5; y--)
+            {
+                <option value="@y">@y</option>
+            }
+        </select>
+    </div>
+    @if (stats is { Others.Count: > 0 })
+    {
+        <div>
+            <label class="form-label" for="other">Confronta con</label>
+            <select id="other" class="form-select" @bind="otherName">
+                @foreach (var o in stats.Others)
+                {
+                    <option value="@o.Name">@o.Name</option>
+                }
+            </select>
+        </div>
+    }
+</div>
+
+@if (error is not null)
+{
+    <div class="alert alert-danger">@error</div>
+}
+else if (stats is null)
+{
+    <p><em>Caricamento…</em></p>
+}
+else
+{
+    var me = stats.Me;
+    var other = Other;
+
+    <div class="viz-root">
+        @* ─── Riquadri con i totali ─── *@
+        <div class="tiles">
+            <div class="tile">
+                <div class="tile-label">Libri letti</div>
+                @PersonValue(me, true, me.BooksRead.ToString())
+                @if (other is not null) { @PersonValue(other, false, other.BooksRead.ToString()) }
+            </div>
+            <div class="tile">
+                <div class="tile-label">Pagine</div>
+                @PersonValue(me, true, me.Pages.ToString("N0", It))
+                @if (other is not null) { @PersonValue(other, false, other.Pages.ToString("N0", It)) }
+            </div>
+            <div class="tile">
+                <div class="tile-label">Voto medio</div>
+                @PersonValue(me, true, me.AverageRating?.ToString("0.00", It) ?? "—")
+                @if (other is not null) { @PersonValue(other, false, other.AverageRating?.ToString("0.00", It) ?? "—") }
+            </div>
+            @foreach (var c in stats.Competitions)
+            {
+                var diff = c.MyScore - c.OpponentScore;
+                <div class="tile">
+                    <div class="tile-label">@c.Name</div>
+                    <div class="tile-big">@c.MyScore.ToString("0.#", It) – @c.OpponentScore.ToString("0.#", It)</div>
+                    <div class="tile-note">
+                        @(diff > 0 ? $"Sei avanti di {diff.ToString("0.#", It)} punti"
+                          : diff < 0 ? $"{c.Opponent} è avanti di {(-diff).ToString("0.#", It)} punti"
+                          : "Siete pari")
+                        · @c.PointsAvailable.ToString("0.#", It) punti in lista
+                    </div>
+                </div>
+            }
+        </div>
+
+        @* ─── Grafico 1: libri finiti per mese (barre affiancate) ─── *@
+        <section class="chart">
+            <h2>Libri finiti per mese</h2>
+            <div class="legend">
+                <span><span class="dot dot-me"></span> Tu</span>
+                @if (other is not null) { <span><span class="dot dot-other"></span> @other.Name</span> }
+            </div>
+            <p class="readout">
+                @if (hoverBars is int hm)
+                {
+                    <strong>@MonthsLong[hm]</strong>
+                    <span>· Tu @me.BooksByMonth[hm]</span>
+                    @if (other is not null) { <span>· @other.Name @other.BooksByMonth[hm]</span> }
+                }
+                else
+                {
+                    <span>Passa sopra un mese per vedere i numeri.</span>
+                }
+            </p>
+            @{
+                var barTop = Math.Max(me.BooksByMonth.Max(), other?.BooksByMonth.Max() ?? 0);
+                var (barMax, barTicks) = Scale(barTop);
+                var slot = PlotW / 12;
+                var barW = Math.Min(16, slot * 0.34);
+            }
+            <svg viewBox="0 0 @F(W) @F(H)" role="img" aria-label="Libri finiti per mese" @onmouseleave="() => hoverBars = null">
+                @* Griglia orizzontale leggera e valori dell'asse Y. Ogni <text> SVG sta in un <g>: dentro un ciclo Razor
+                   scambierebbe <text> per un suo tag speciale. *@
+                @foreach (var t in barTicks)
+                {
+                    <line class="grid" x1="@F(L)" x2="@F(W - R)" y1="@F(Y(t, barMax))" y2="@F(Y(t, barMax))" />
+                    <g><text class="axis" x="@F(L - 6)" y="@F(Y(t, barMax) + 4)" text-anchor="end">@t</text></g>
+                }
+                @for (var m = 0; m < 12; m++)
+                {
+                    var month = m;
+                    var x0 = L + month * slot;
+                    var center = x0 + slot / 2;
+                    if (hoverBars == month)
+                    {
+                        <rect class="hover-band" x="@F(x0)" y="@F(T)" width="@F(slot)" height="@F(PlotH)" />
+                    }
+                    @* Barre: "tu" a sinistra, l'altra persona a destra, 2px di spazio tra le due *@
+                    var meX = other is null ? center - barW / 2 : center - barW - 1;
+                    <path class="bar-me" d="@BarPath(meX, Y(me.BooksByMonth[month], barMax), barW, Y(0, barMax))" />
+                    if (other is not null)
+                    {
+                        <path class="bar-other" d="@BarPath(center + 1, Y(other.BooksByMonth[month], barMax), barW, Y(0, barMax))" />
+                    }
+                    <g><text class="axis" x="@F(center)" y="@F(H - 8)" text-anchor="middle">@MonthsShort[month]</text></g>
+                    @* Area invisibile più grande delle barre: rende facile il passaggio del mouse *@
+                    <rect class="hit" x="@F(x0)" y="@F(T)" width="@F(slot)" height="@F(PlotH)"
+                          @onmouseenter="() => hoverBars = month">
+                        <title>@MonthsLong[month]: tu @me.BooksByMonth[month]@(other is null ? "" : $", {other.Name} {other.BooksByMonth[month]}")</title>
+                    </rect>
+                }
+                <line class="baseline" x1="@F(L)" x2="@F(W - R)" y1="@F(Y(0, barMax))" y2="@F(Y(0, barMax))" />
+            </svg>
+            @if (other is { Undated: > 0 })
+            {
+                <p class="tile-note">
+                    @other.Name ha @other.Undated libri dell'anno senza data di fine: contano nei totali ma non si possono mettere in un mese.
+                </p>
+            }
+        </section>
+
+        @* ─── Grafico 2: avanzamento della challenge a numero (linea cumulativa vs ritmo) ─── *@
+        @if (stats.CountTarget is int target && MonthsElapsed > 0)
+        {
+            var cumulative = Cumulative(me.BooksByMonth);
+            var (lineMax, lineTicks) = Scale(Math.Max(target, cumulative.Take(MonthsElapsed).Max()));
+            var slot2 = PlotW / 12;
+            var lastM = MonthsElapsed - 1;
+            <section class="chart">
+                <h2>Challenge: @target libri nel @stats.Year</h2>
+                <div class="legend">
+                    <span><span class="line-key"></span> Tu (libri finiti da inizio anno)</span>
+                    <span><span class="line-key dashed"></span> Ritmo per arrivare a @target</span>
+                </div>
+                <p class="readout">
+                    @if (hoverLine is int lm && lm < MonthsElapsed)
+                    {
+                        <strong>Fine @MonthsLong[lm].ToLower()</strong>
+                        <span>· letti @cumulative[lm] · ritmo previsto @Expected(target, lm).ToString("0.#", It)</span>
+                    }
+                    else
+                    {
+                        <span>Passa sopra un mese per vedere i numeri.</span>
+                    }
+                </p>
+                <svg viewBox="0 0 @F(W) @F(H)" role="img" aria-label="Avanzamento della challenge a numero" @onmouseleave="() => hoverLine = null">
+                    @foreach (var t in lineTicks)
+                    {
+                        <line class="grid" x1="@F(L)" x2="@F(W - R)" y1="@F(Y(t, lineMax))" y2="@F(Y(t, lineMax))" />
+                        <g><text class="axis" x="@F(L - 6)" y="@F(Y(t, lineMax) + 4)" text-anchor="end">@t</text></g>
+                    }
+                    @* Ritmo previsto: retta tratteggiata da 0 all'obiettivo a dicembre *@
+                    <polyline class="pace" points="@string.Join(" ", Enumerable.Range(0, 12).Select(m => $"{F(L + slot2 * (m + 0.5))},{F(Y((double)Expected(target, m), lineMax))}"))" />
+                    <g><text class="label" x="@F(W - R)" y="@F(Y(target, lineMax) - 8)" text-anchor="end">Obiettivo @target</text></g>
+                    @if (hoverLine is int hl && hl < MonthsElapsed)
+                    {
+                        <line class="crosshair" x1="@F(L + slot2 * (hl + 0.5))" x2="@F(L + slot2 * (hl + 0.5))" y1="@F(T)" y2="@F(Y(0, lineMax))" />
+                    }
+                    @* I tuoi libri accumulati, solo fino al mese in corso *@
+                    <polyline class="line-me" points="@string.Join(" ", Enumerable.Range(0, MonthsElapsed).Select(m => $"{F(L + slot2 * (m + 0.5))},{F(Y(cumulative[m], lineMax))}"))" />
+                    @for (var m = 0; m < MonthsElapsed; m++)
+                    {
+                        <circle class="marker-me" cx="@F(L + slot2 * (m + 0.5))" cy="@F(Y(cumulative[m], lineMax))" r="4" />
+                    }
+                    <g><text class="label" x="@F(L + slot2 * (lastM + 0.5) + 8)" y="@F(Y(cumulative[lastM], lineMax) + 4)">Tu @cumulative[lastM]</text></g>
+                    @for (var m = 0; m < 12; m++)
+                    {
+                        var month = m;
+                        <g><text class="axis" x="@F(L + slot2 * (month + 0.5))" y="@F(H - 8)" text-anchor="middle">@MonthsShort[month]</text></g>
+                        <rect class="hit" x="@F(L + slot2 * month)" y="@F(T)" width="@F(slot2)" height="@F(PlotH)"
+                              @onmouseenter="() => hoverLine = month" />
+                    }
+                    <line class="baseline" x1="@F(L)" x2="@F(W - R)" y1="@F(Y(0, lineMax))" y2="@F(Y(0, lineMax))" />
+                </svg>
+            </section>
+        }
+
+        @* ─── Tabella: gli stessi numeri dei grafici, leggibili senza colori ─── *@
+        <details class="mb-4">
+            <summary>Mostra la tabella dei mesi</summary>
+            <table class="table table-sm mt-2" style="max-width: 420px">
+                <thead><tr><th>Mese</th><th>Tu</th>@if (other is not null) { <th>@other.Name</th> }</tr></thead>
+                <tbody>
+                    @for (var m = 0; m < 12; m++)
+                    {
+                        <tr><td>@MonthsLong[m]</td><td>@me.BooksByMonth[m]</td>@if (other is not null) { <td>@other.BooksByMonth[m]</td> }</tr>
+                    }
+                    @if (other is { Undated: > 0 })
+                    {
+                        <tr><td><em>Senza data</em></td><td>@me.Undated</td><td>@other.Undated</td></tr>
+                    }
+                </tbody>
+            </table>
+        </details>
+    </div>
+}
+
+@code {
+    // ─── Stato della pagina ───
+    private ReadingStatsItem? stats;          // dati ricevuti dall'API
+    private string? error;                    // messaggio se l'API non risponde
+    private int year = DateTime.Today.Year;   // anno scelto
+    private string? otherName;                // persona con cui confrontarsi
+    private int? hoverBars, hoverLine;        // mese sotto il mouse nei due grafici (null = nessuno)
+
+    /// <summary>La persona scelta, oppure la prima disponibile.</summary>
+    private PersonStatsItem? Other =>
+        stats?.Others.FirstOrDefault(o => o.Name == otherName) ?? stats?.Others.FirstOrDefault();
+
+    /// <summary>Mesi da mostrare nella linea: tutto l'anno se è passato, fino a oggi se è quello in corso.</summary>
+    private int MonthsElapsed =>
+        year < DateTime.Today.Year ? 12 : year == DateTime.Today.Year ? DateTime.Today.Month : 0;
+
+    private static readonly CultureInfo It = CultureInfo.GetCultureInfo("it-IT"); // numeri come 1.234 e 3,92
+    private static readonly string[] MonthsShort = ["gen", "feb", "mar", "apr", "mag", "giu", "lug", "ago", "set", "ott", "nov", "dic"];
+    private static readonly string[] MonthsLong = ["Gennaio", "Febbraio", "Marzo", "Aprile", "Maggio", "Giugno", "Luglio", "Agosto", "Settembre", "Ottobre", "Novembre", "Dicembre"];
+
+    protected override async Task OnInitializedAsync() => await LoadAsync();
+
+    /// <summary>Chiede all'API le statistiche dell'anno scelto.</summary>
+    private async Task LoadAsync()
+    {
+        try
+        {
+            error = null;
+            stats = await Http.GetFromJsonAsync<ReadingStatsItem>($"api/stats/books?year={year}");
+        }
+        catch (HttpRequestException)
+        {
+            error = "Impossibile contattare l'API: è avviata (dotnet run --project LifeOS.Api)?";
+        }
+    }
+
+    /// <summary>Cambio di anno nel menu: ricarica i dati.</summary>
+    private async Task ChangeYearAsync(ChangeEventArgs e)
+    {
+        if (int.TryParse(e.Value?.ToString(), out var y)) { year = y; stats = null; await LoadAsync(); }
+    }
+
+    /// <summary>Una riga di un riquadro: pallino del colore della persona, nome e valore.</summary>
+    private RenderFragment PersonValue(PersonStatsItem p, bool isMe, string value) => __builder =>
+    {
+        <div class="tile-row">
+            <span class="dot @(isMe ? "dot-me" : "dot-other")"></span>
+            <span class="tile-name">@p.Name</span>
+            <strong>@value</strong>
+        </div>
+    };
+
+    // ─── Geometria dei grafici (unità del viewBox: l'SVG si adatta alla larghezza della pagina) ───
+    private const double W = 720, H = 240;              // dimensioni del disegno
+    private const double L = 36, R = 64, T = 14, B = 28; // margini: sinistra (asse), destra (etichette), sopra, sotto (mesi)
+    private static double PlotW => W - L - R;
+    private static double PlotH => H - T - B;
+
+    /// <summary>Posizione verticale di un valore (0 in basso, max in alto).</summary>
+    private static double Y(double value, double max) => T + PlotH - value / max * PlotH;
+
+    /// <summary>
+    /// Numero per l'SVG sempre con il punto decimale: con la lingua italiana "12,5"
+    /// romperebbe le coordinate.
+    /// </summary>
+    private static string F(double v) => v.ToString("0.##", CultureInfo.InvariantCulture);
+
+    /// <summary>Massimo dell'asse e tacche "tonde" (passo 1, 2, 5, 10…), al massimo 5 tacche.</summary>
+    private static (double Max, List<int> Ticks) Scale(int top)
+    {
+        top = Math.Max(top, 1);
+        var step = new[] { 1, 2, 5, 10, 20, 50, 100, 200 }.First(s => Math.Ceiling(top / (double)s) <= 4);
+        var max = (int)Math.Ceiling(top / (double)step) * step;
+        return (max, Enumerable.Range(0, max / step + 1).Select(i => i * step).ToList());
+    }
+
+    /// <summary>Barra con gli angoli in alto arrotondati (4px) e la base dritta sull'asse.</summary>
+    private static string BarPath(double x, double yTop, double w, double baseY)
+    {
+        var h = baseY - yTop;
+        if (h <= 0) return "";
+        var r = Math.Min(4, Math.Min(w / 2, h));
+        return $"M{F(x)},{F(baseY)} V{F(yTop + r)} Q{F(x)},{F(yTop)} {F(x + r)},{F(yTop)} " +
+               $"H{F(x + w - r)} Q{F(x + w)},{F(yTop)} {F(x + w)},{F(yTop + r)} V{F(baseY)} Z";
+    }
+
+    /// <summary>Somma progressiva: libri finiti da inizio anno alla fine di ogni mese.</summary>
+    private static int[] Cumulative(int[] byMonth)
+    {
+        var result = new int[12];
+        for (int m = 0, sum = 0; m < 12; m++) result[m] = sum += byMonth[m];
+        return result;
+    }
+
+    /// <summary>Libri che servirebbero a fine mese per stare al passo con l'obiettivo.</summary>
+    private static decimal Expected(int target, int month) => Math.Round(target * (month + 1) / 12m, 1);
+}

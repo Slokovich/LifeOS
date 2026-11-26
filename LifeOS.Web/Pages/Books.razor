@@ -15,20 +15,30 @@
 
 @* ─── Modulo per aggiungere un libro ─── *@
 <div class="row g-2 mb-4">
-    <div class="col-md-4">
+    <div class="col-md-3">
         @* @bind = collega il campo alla variabile C#: quello che scrivi finisce in newTitle. *@
         <input class="form-control" placeholder="Titolo" @bind="newTitle" />
     </div>
-    <div class="col-md-3">
+    <div class="col-md-2">
         <input class="form-control" placeholder="Autore" @bind="newAuthor" />
     </div>
-    <div class="col-md-3">
+    <div class="col-md-1">
+        <input class="form-control" type="number" min="1" placeholder="Pagine" @bind="newPages" />
+    </div>
+    <div class="col-md-2">
         <select class="form-select" @bind="newStatus">
             @* value = ciò che viene inviato all'API (parole dell'enum); il testo è quello mostrato. *@
             <option value="ToRead">Da leggere</option>
             <option value="Reading">In lettura</option>
             <option value="Read">Letto</option>
         </select>
+    </div>
+    <div class="col-md-2">
+        @* Data di fine: compare solo per i libri letti (senza, il libro non conta nelle statistiche). *@
+        @if (newStatus == "Read")
+        {
+            <input class="form-control" type="date" title="Finito il" @bind="newDateRead" />
+        }
     </div>
     <div class="col-md-2">
         <button class="btn btn-primary w-100" @onclick="AddBookAsync">Aggiungi</button>
@@ -93,7 +103,7 @@ else
 {
     <table class="table">
         <thead>
-            <tr><th>Titolo</th><th>Autore</th><th>Stato</th></tr>
+            <tr><th>Titolo</th><th>Autore</th><th>Stato</th><th>Finito il</th></tr>
         </thead>
         <tbody>
             @foreach (var book in books)
@@ -102,6 +112,8 @@ else
                     <td>@book.Title</td>
                     <td>@book.Author</td>
                     <td>@StatusLabel(book.Status)</td>
+                    @* Data in formato italiano (gg/mm/aaaa); vuota se manca. *@
+                    <td>@book.DateRead?.ToString("dd/MM/yyyy")</td>
                 </tr>
             }
         </tbody>
@@ -116,6 +128,9 @@ else
     private string newTitle = "";
     private string newAuthor = "";
     private string newStatus = "ToRead";
+    private int? newPages;
+    // Data di fine lettura proposta: oggi (si può cambiare nel calendario del campo).
+    private DateOnly? newDateRead = DateOnly.FromDateTime(DateTime.Today);
 
     // Testo dell'ultimo errore, da mostrare all'utente (null = nessun errore).
     private string? error;
@@ -152,12 +167,23 @@ else
         try
         {
             var response = await Http.PostAsJsonAsync("api/books",
-                new BookItem { Title = newTitle, Author = newAuthor, Status = newStatus });
-            response.EnsureSuccessStatusCode(); // lancia un errore se l'API ha risposto "no"
+                new BookItem
+                {
+                    Title = newTitle, Author = newAuthor, Status = newStatus, Pages = newPages,
+                    // La data di fine ha senso solo per i libri letti.
+                    DateRead = newStatus == "Read" ? newDateRead : null
+                });
+            if (!response.IsSuccessStatusCode)
+            {
+                // L'API spiega il motivo (es. data nel futuro): lo mostriamo così com'è.
+                error = await response.Content.ReadAsStringAsync();
+                return;
+            }
 
             // Libro salvato: svuota il modulo e ricarica l'elenco.
             newTitle = "";
             newAuthor = "";
+            newPages = null;
             await LoadBooksAsync();
         }
         catch (HttpRequestException)

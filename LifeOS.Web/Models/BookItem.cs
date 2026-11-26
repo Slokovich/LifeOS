@@ -23,4 +23,13 @@ public class BookItem
     /// Qui è una stringa (e non un enum) perché l'API invia gli enum come parole.
     /// </summary>
     public string Status { get; set; } = "ToRead";
+
+    /// <summary>Numero di pagine (facoltativo).</summary>
+    public int? Pages { get; set; }
+
+    /// <summary>Data di fine lettura: serve perché il libro conti nelle statistiche e nelle challenge.</summary>
+    public DateOnly? DateRead { get; set; }
+
+    /// <summary>Data in cui il libro è stato registrato (la mette l'API se manca).</summary>
+    public DateOnly? DateAdded { get; set; }
 }

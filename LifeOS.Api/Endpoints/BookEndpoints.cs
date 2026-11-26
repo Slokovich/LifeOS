@@ -34,7 +34,14 @@ public static class BookEndpoints
                 return Results.BadRequest("Titolo e autore sono obbligatori.");
             if (book.MyRating is < 0 or > 5)
                 return Results.BadRequest("Il voto deve essere tra 0 e 5.");
+            var today = DateOnly.FromDateTime(DateTime.Today);
+            if (book.DateRead > today)
+                return Results.BadRequest("La data di fine lettura non può essere nel futuro.");
+            if (book.Pages is <= 0)
+                return Results.BadRequest("Il numero di pagine deve essere maggiore di zero.");
 
+            // Data di registrazione: oggi, se il frontend non l'ha mandata.
+            book.DateAdded ??= today;
             book.Id = 0; // l'Id lo assegna il database: ignoriamo quello eventualmente inviato
             db.Books.Add(book);          // prepara l'inserimento...
             await db.SaveChangesAsync(); // ...e lo esegue davvero sul file lifeos.db

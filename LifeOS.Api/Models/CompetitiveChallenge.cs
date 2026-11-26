@@ -21,6 +21,17 @@ public class CompetitiveChallenge : Challenge
     /// Punteggi tuoi e dell'avversaria, libro per libro. "Raggiunta" = a fine anno sei davanti.
     /// Richiede che Opponent e Items siano stati caricati dal database (Include).
     /// </summary>
+    /// <summary>
+    /// Punteggio tuo e dell'avversaria: somma dei punti dei libri della lista letti nell'anno.
+    /// Usato da Evaluate e dalla pagina delle statistiche, così il conto è uno solo.
+    /// </summary>
+    public (decimal Mine, decimal Opponent) Scores(ChallengeContext context)
+    {
+        var theirs = context.ReaderBooksRead.GetValueOrDefault(OpponentId) ?? [];
+        return (Items.Where(i => context.MyBooksRead.Any(b => BookMatching.Matches(i, b))).Sum(i => i.Points),
+                Items.Where(i => theirs.Any(b => BookMatching.Matches(i, b))).Sum(i => i.Points));
+    }
+
     public override ChallengeProgress Evaluate(ChallengeContext context)
     {
         var mine = context.MyBooksRead;
@@ -40,8 +51,7 @@ public class CompetitiveChallenge : Challenge
             readByOpponent = theirs.FirstOrDefault(b => BookMatching.Matches(i, b)) is { } t ? new { t.Title, t.DateRead } : null
         }).ToList();
 
-        var myScore = items.Where(i => i.readByMe is not null).Sum(i => i.Points);
-        var opponentScore = items.Where(i => i.readByOpponent is not null).Sum(i => i.Points);
+        var (myScore, opponentScore) = Scores(context);
         var yearOver = context.Today > new DateOnly(Year, 12, 31);
 
         return new ChallengeProgress(Id, "Competitive", Name, yearOver && myScore > opponentScore, new

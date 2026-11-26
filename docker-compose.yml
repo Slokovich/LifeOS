@@ -1,0 +1,34 @@
+# docker-compose.yml — avvia tutto LifeOS con un solo comando:
+#   docker compose up --build        (avvia; --build ricostruisce dopo modifiche al codice)
+#   docker compose down              (spegne)
+# Poi apri http://localhost:5222 nel browser.
+# La chiave Anthropic si legge dal file .env (non è su git: vedi .env.example).
+
+services:
+  # Backend: ASP.NET Core + SQLite + agenti.
+  api:
+    build:
+      context: .
+      dockerfile: LifeOS.Api/Dockerfile
+    ports:
+      - "5219:8080"          # porta del tuo PC : porta nel container
+    environment:
+      # In .NET i due trattini bassi "__" equivalgono ai ":" di appsettings.json.
+      Anthropic__ApiKey: ${ANTHROPIC_API_KEY:?Manca ANTHROPIC_API_KEY nel file .env}
+      ConnectionStrings__LifeOS: "Data Source=/data/lifeos.db"
+      # Crea o aggiorna le tabelle all'avvio (applica le migrazioni EF): serve su un PC nuovo.
+      Database__MigrateOnStartup: "true"
+    volumes:
+      - ./data:/data         # il database vive in LifeOS/data/ sul tuo PC
+    restart: unless-stopped
+
+  # Frontend: file statici di Blazor serviti da nginx.
+  web:
+    build:
+      context: .
+      dockerfile: LifeOS.Web/Dockerfile
+    ports:
+      - "5222:80"
+    depends_on:
+      - api
+    restart: unless-stopped

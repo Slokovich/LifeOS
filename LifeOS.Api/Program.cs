@@ -79,6 +79,16 @@ builder.Services.AddCors(options =>
 // Chiude il cantiere: da qui in poi non si possono più registrare servizi.
 var app = builder.Build();
 
+// Migrazioni all'avvio, solo se richiesto in configurazione (Database:MigrateOnStartup).
+// Docker lo attiva (docker-compose.yml): su un PC nuovo il database viene creato da solo,
+// e dopo un aggiornamento del codice le tabelle vengono aggiornate. Con `dotnet run` resta
+// spento: lì le migrazioni si applicano a mano con `dotnet ef database update` (CLAUDE.md §5).
+if (app.Configuration.GetValue("Database:MigrateOnStartup", false))
+{
+    using var scope = app.Services.CreateScope();
+    scope.ServiceProvider.GetRequiredService<LifeOSDbContext>().Database.Migrate();
+}
+
 // ─── 3. PIPELINE DELLE RICHIESTE ────────────────────────────────────────────────
 // Ogni richiesta HTTP attraversa, in ordine, i "middleware" aggiunti qui sotto.
 
@@ -105,6 +115,9 @@ app.MapReaderEndpoints();
 
 // Conferma/rifiuto delle modifiche proposte dagli agenti: /api/pending (Endpoints/PendingEndpoints.cs).
 app.MapPendingEndpoints();
+
+// Statistiche di lettura per i grafici (sola lettura): /api/stats/books (Endpoints/StatsEndpoints.cs).
+app.MapStatsEndpoints();
 
 // IA: prova di collegamento con Claude su /api/ping-ai (temporanea, Endpoints/AiEndpoints.cs).
 app.MapAiEndpoints();

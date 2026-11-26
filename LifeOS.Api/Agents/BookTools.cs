@@ -297,55 +297,19 @@ public class BookTools(LifeOSDbContext db, PendingActionService pending)
     private static readonly object ProposedNote =
         new { proposed = true, note = "Proposta creata, NON ancora salvata: l'utente deve premere Conferma. Non dire che è stato salvato." };
 
-    /// <summary>Le challenge di un anno, con lista e avversaria già caricate per quelle competitive.</summary>
-    private Task<List<Challenge>> LoadChallenges(int year) =>
-        db.Challenges
-            .Include(c => ((CompetitiveChallenge)c).Items)
-            .Include(c => ((CompetitiveChallenge)c).Opponent)
-            .Where(c => c.Year == year).OrderBy(c => c.Id).ToListAsync();
-
-    /// <summary>Prepara i dati per calcolare le challenge: i tuoi libri dell'anno e quelli delle avversarie coinvolte.</summary>
-    private async Task<ChallengeContext> BuildContext(int year, IEnumerable<Challenge> challenges)
-    {
-        var readers = new Dictionary<int, IReadOnlyList<ReaderBook>>();
-        foreach (var opponentId in challenges.OfType<CompetitiveChallenge>().Select(c => c.OpponentId).Distinct())
-            readers[opponentId] = await ReaderBooksReadIn(opponentId, year);
-        return new ChallengeContext(await BooksReadIn(year), readers, DateOnly.FromDateTime(DateTime.Today));
-    }
+    // Le query comuni (libri letti nell'anno, challenge) stanno in ReadingQueries, condivise con
+    // la pagina delle statistiche: qui le richiamiamo soltanto, così i numeri coincidono.
+    private readonly ReadingQueries queries = new(db);
+    private Task<List<Challenge>> LoadChallenges(int year) => queries.LoadChallenges(year);
+    private Task<ChallengeContext> BuildContext(int year, IEnumerable<Challenge> challenges) => queries.BuildContext(year, challenges);
+    private Task<List<ReaderBook>> ReaderBooksReadIn(int readerId, int year) => queries.ReaderBooksReadIn(readerId, year);
+    private Task<List<Book>> BooksReadIn(int year) => queries.BooksReadIn(year);
 
     /// <summary>Cerca una persona per nome, senza distinguere maiuscole e minuscole.</summary>
     private Task<Reader?> FindReader(string name)
     {
         var clean = name.Trim().ToLower();
         return db.Readers.FirstOrDefaultAsync(r => r.Name.ToLower() == clean);
-    }
-
-    /// <summary>
-    /// Libri finiti in un anno da un'altra persona, in ordine di data. Quelli senza data di fine
-    /// lettura contano per l'anno in cui sono stati registrati (DateAdded).
-    /// </summary>
-    private Task<List<ReaderBook>> ReaderBooksReadIn(int readerId, int year)
-    {
-        var from = new DateOnly(year, 1, 1);
-        var to = new DateOnly(year, 12, 31);
-        return db.ReaderBooks
-            .Where(b => b.ReaderId == readerId && b.Status == ReadingStatus.Read
-                        && ((b.DateRead >= from && b.DateRead <= to)
-                            || (b.DateRead == null && !b.ReadYearUnknown && b.DateAdded >= from && b.DateAdded <= to)))
-            .OrderBy(b => b.DateRead)
-            .ToListAsync();
-    }
-
-    /// <summary>Libri finiti in un anno, in ordine di data (usato da più strumenti).</summary>
-    private Task<List<Book>> BooksReadIn(int year)
-    {
-        // Confrontiamo le date invece di usare .Year perché è più sicuro con SQLite.
-        var from = new DateOnly(year, 1, 1);
-        var to = new DateOnly(year, 12, 31);
-        return db.Books
-            .Where(b => b.Status == ReadingStatus.Read && b.DateRead >= from && b.DateRead <= to)
-            .OrderBy(b => b.DateRead)
-            .ToListAsync();
     }
 
     /// <summary>Elenco di libri in un certo stato di lettura.</summary>
@@ -385,8 +349,8 @@ public class BookTools(LifeOSDbContext db, PendingActionService pending)
         // Solo i letti con voto: 0 = nessun voto (CLAUDE.md §8). Calcoli in memoria (decimal in SQLite).
         var rated = books.Where(b => b.Status == ReadingStatus.Read && b.MyRating > 0).ToList();
         var byAuthor = rated
-            .GroupBy(b => b.Author)
-            .Select(g => new { author = g.Key, booksRated = g.Count(), averageRating = Math.Round(g.Average(b => b.MyRating), 2) })
+            .GroupBy(b => BookMatching.AuthorKey(b.Author)) // "Roy  Lewis" e "Roy Lewis" sono lo stesso autore
+            .Select(g => new { author = g.First().Author, booksRated = g.Count(), averageRating = Math.Round(g.Average(b => b.MyRating), 2) })
             .ToList();
 
         return new
@@ -429,9 +393,10 @@ public class BookTools(LifeOSDbContext db, PendingActionService pending)
             .Where(b => b.Status == ReadingStatus.Read || b.Status == ReadingStatus.Abandoned)
             .ToListAsync();
         var ratings = history.Where(b => b.Status == ReadingStatus.Read && b.MyRating > 0)
-            .GroupBy(b => b.Author)
+            .GroupBy(b => BookMatching.AuthorKey(b.Author)) // chiave normalizzata: niente doppioni per spazi/accenti
             .ToDictionary(g => g.Key, g => (avg: Math.Round(g.Average(b => b.MyRating), 2), count: g.Count()));
-        var abandonedAuthors = history.Where(b => b.Status == ReadingStatus.Abandoned).Select(b => b.Author).ToHashSet();
+        var abandonedAuthors = history.Where(b => b.Status == ReadingStatus.Abandoned)
+            .Select(b => BookMatching.AuthorKey(b.Author)).ToHashSet();
 
         var query = db.Books.Where(b => b.Status == ReadingStatus.ToRead);
         if (maxPages is > 0) query = query.Where(b => b.Pages != null && b.Pages <= maxPages);
@@ -443,13 +408,14 @@ public class BookTools(LifeOSDbContext db, PendingActionService pending)
 
         max = Math.Clamp(max, 1, 60);
         var ranked = pile
-            .Select(b => new
+            .Select(b => (book: b, key: BookMatching.AuthorKey(b.Author)))
+            .Select(x => new
             {
-                b.Title, b.Author, b.Pages,
-                addedOn = b.DateAdded,
-                myAverageForAuthor = ratings.TryGetValue(b.Author, out var r) ? r.avg : (decimal?)null,
-                booksReadByAuthor = ratings.TryGetValue(b.Author, out var r2) ? r2.count : 0,
-                abandonedThisAuthor = abandonedAuthors.Contains(b.Author)
+                x.book.Title, x.book.Author, x.book.Pages,
+                addedOn = x.book.DateAdded,
+                myAverageForAuthor = ratings.TryGetValue(x.key, out var r) ? r.avg : (decimal?)null,
+                booksReadByAuthor = ratings.TryGetValue(x.key, out var r2) ? r2.count : 0,
+                abandonedThisAuthor = abandonedAuthors.Contains(x.key)
             })
             // Autore sconosciuto = 3,5 (neutro): sta dopo gli amati e prima dei bocciati.
             .OrderBy(b => b.abandonedThisAuthor)

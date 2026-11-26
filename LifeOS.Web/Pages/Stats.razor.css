@@ -1,0 +1,111 @@
+/* Stats.razor.css — stile della sola pagina Statistiche (CSS isolato, CLAUDE.md §6.1).
+   I colori sono "token": definiti una volta qui sotto e usati per ruolo (tu, l'altra persona, testo…).
+   Blu e arancione sono la coppia della palette di riferimento, verificata anche per il daltonismo. */
+
+.viz-root {
+    --surface: #fcfcfb;        /* sfondo dei grafici */
+    --text-primary: #0b0b0b;
+    --text-secondary: #52514e;
+    --grid: #e6e5e0;           /* linee della griglia: leggere, non devono competere con i dati */
+    --hover-band: #efeee9;     /* evidenzia il mese sotto il mouse */
+    --series-me: #2a78d6;      /* tu: blu */
+    --series-other: #eb6834;   /* l'altra persona: arancione */
+    color: var(--text-primary);
+}
+
+/* ─── Riquadri con i totali ─── */
+.tiles {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+    gap: 12px;
+    margin-bottom: 24px;
+}
+
+.tile {
+    background: var(--surface);
+    border: 1px solid var(--grid);
+    border-radius: 8px;
+    padding: 12px 14px;
+}
+
+.tile-label {
+    color: var(--text-secondary);
+    font-size: 0.85rem;
+    margin-bottom: 6px;
+}
+
+.tile-row {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 1.05rem;
+}
+
+.tile-name { flex: 1; color: var(--text-secondary); }
+.tile-big { font-size: 1.6rem; font-weight: 600; }
+.tile-note { color: var(--text-secondary); font-size: 0.85rem; }
+
+/* Pallino colorato: indica di chi è il numero; il nome accanto evita di affidarsi solo al colore */
+.dot {
+    display: inline-block;
+    width: 10px;
+    height: 10px;
+    border-radius: 50%;
+}
+.dot-me { background: var(--series-me); }
+.dot-other { background: var(--series-other); }
+
+/* ─── Grafici ─── */
+.chart {
+    background: var(--surface);
+    border: 1px solid var(--grid);
+    border-radius: 8px;
+    padding: 14px 16px 8px;
+    margin-bottom: 24px;
+    max-width: 900px;
+}
+
+.chart h2 { font-size: 1.1rem; margin-bottom: 6px; }
+
+.legend {
+    display: flex;
+    gap: 16px;
+    color: var(--text-secondary);
+    font-size: 0.85rem;
+}
+.legend > span { display: inline-flex; align-items: center; gap: 6px; }
+
+/* Riga sopra il grafico con i numeri del mese sotto il mouse; altezza fissa per non far saltare la pagina */
+.readout {
+    min-height: 1.5em;
+    margin: 6px 0 0;
+    font-size: 0.9rem;
+    color: var(--text-secondary);
+}
+.readout strong { color: var(--text-primary); }
+
+svg { width: 100%; height: auto; display: block; }
+
+.grid { stroke: var(--grid); stroke-width: 1; }
+.baseline { stroke: var(--text-secondary); stroke-width: 1; }
+.axis { fill: var(--text-secondary); font-size: 11px; }
+.label { fill: var(--text-primary); font-size: 12px; }
+.hover-band { fill: var(--hover-band); }
+.hit { fill: transparent; cursor: default; }
+
+.bar-me { fill: var(--series-me); }
+.bar-other { fill: var(--series-other); }
+
+/* Linea: 2px; punti con un anello del colore dello sfondo per staccarli dalla linea */
+.line-me { fill: none; stroke: var(--series-me); stroke-width: 2; stroke-linejoin: round; }
+.marker-me { fill: var(--series-me); stroke: var(--surface); stroke-width: 2; }
+.pace { fill: none; stroke: var(--text-secondary); stroke-width: 1.5; stroke-dasharray: 5 4; }
+.crosshair { stroke: var(--text-secondary); stroke-width: 1; }
+
+/* Campioni di linea nella legenda */
+.line-key {
+    display: inline-block;
+    width: 18px;
+    border-top: 2px solid var(--series-me);
+}
+.line-key.dashed { border-top: 2px dashed var(--text-secondary); }

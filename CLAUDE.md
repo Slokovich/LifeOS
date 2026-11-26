@@ -3,7 +3,7 @@
 > **A cosa serve questo file.** È il punto di partenza per chiunque lavori su LifeOS: persone (anche non esperte di programmazione) e assistenti IA (Claude Code, Copilot, ecc.). Spiega cos'è il progetto, com'è organizzato, come avviarlo, quali scelte sono state fatte e quali problemi sono noti.
 > Claude Code lo legge automaticamente all'inizio di ogni sessione, quindi tutto ciò che è scritto qui diventa "contesto" per l'IA.
 
-**Ultimo aggiornamento:** 2026-11-04 (import del CSV di Fra, anno di lettura sconosciuto, collegamento libri chat ↔ CSV)
+**Ultimo aggiornamento:** 2026-11-11 (decisione: catalogo libri separato dalle letture, §8 e §9 #29)
 **Repository GitHub (pubblico):** https://github.com/Slokovich/LifeOS — branch principale `main`
 
 ---
@@ -74,6 +74,7 @@ LifeOS è un'**app personale** che aiuta a organizzare la vita quotidiana (sport
 | Lettura CSV | CsvHelper | 33.0.1 | usato da `GoodreadsImportService` per leggere l'export di Goodreads |
 | Documentazione API | OpenAPI | 9.0.22 | disponibile su `/openapi/v1.json` in Development |
 | UI | Bootstrap | (incluso in `wwwroot/lib`) | template di default |
+| Container | Docker + Docker Compose | immagini `mcr.microsoft.com/dotnet/sdk:9.0`, `aspnet:9.0`, `nginx:1.27-alpine` | facoltativo: alternativa a `dotnet run` (vedi §5) |
 
 > **Regola:** i pacchetti `Microsoft.EntityFrameworkCore.*` e `Microsoft.AspNetCore.*` devono restare sulla **stessa versione 9.0.x**. Non aggiornarli alla 10.x senza prima portare tutto il progetto a .NET 10.
 
@@ -87,28 +88,34 @@ LifeOS è un'**app personale** che aiuta a organizzare la vita quotidiana (sport
 LifeOS/
 ├── CLAUDE.md                  ← questo file
 ├── LifeOS.sln                 ← "soluzione": raggruppa i due progetti (aprila con Visual Studio)
+├── docker-compose.yml         ← avvia API + frontend in Docker con un comando (§5)
+├── .dockerignore              ← file da non copiare nelle immagini (bin, obj, db, segreti)
+├── .env.example               ← modello del file .env (il .env vero, con la chiave, NON va su git)
+├── data/                      ← database usato da Docker (volume; escluso da git)
 │
 ├── LifeOS.Api/                ← BACKEND (server)
-│   ├── Program.cs             ← punto di avvio: registra servizi, DB, endpoint
-│   ├── LifeOS.Api.csproj      ← elenco pacchetti NuGet e impostazioni del progetto
+│   ├── Program.cs             ← punto di avvio: registra servizi, DB, endpoint (con Database:MigrateOnStartup applica le migrazioni all'avvio)
+│   ├── Dockerfile             ← immagine Docker dell'API
+│   ├── LifeOS.Api.csproj      ← elenco pacchetti NuGet e impostazioni del progetto (UserSecretsId = nome della cartella dei segreti, non è un segreto)
 │   ├── LifeOS.Api.http        ← richieste HTTP di prova (eseguibili da VS / VS Code)
 │   ├── appsettings.json       ← configurazione (stringa di connessione, log)
 │   ├── appsettings.Development.json ← configurazione solo in sviluppo
 │   ├── Properties/launchSettings.json ← porte e profili di avvio
 │   ├── Agents/                ← un file per agente + orchestratore (oggi: BookAgent.cs e i suoi strumenti BookTools.cs)
-│   ├── Endpoints/             ← un file per area con gli endpoint HTTP (oggi: BookEndpoints.cs → /api/books e /api/books/import; ReaderEndpoints.cs → GET /api/readers e POST /api/readers/{nome}/import; PendingEndpoints.cs → /api/pending/{id}/confirm|reject; AiEndpoints.cs → POST /api/agents/books (conversazione) e GET /api/ping-ai, quest'ultimo è una prova temporanea da eliminare)
+│   ├── Endpoints/             ← un file per area con gli endpoint HTTP (oggi: BookEndpoints.cs → /api/books e /api/books/import; ReaderEndpoints.cs → GET /api/readers e POST /api/readers/{nome}/import; PendingEndpoints.cs → /api/pending/{id}/confirm|reject; StatsEndpoints.cs → GET /api/stats/books?year= (statistiche per i grafici, sola lettura); AiEndpoints.cs → POST /api/agents/books (conversazione) e GET /api/ping-ai, quest'ultimo è una prova temporanea da eliminare)
 │   ├── Models/                ← classi che rappresentano le tabelle del DB (le challenge: Challenge astratta + CountChallenge, AlphabetChallenge; ChallengeProgress è solo il risultato di un calcolo)
-│   ├── Dtos/                  ← classi che servono solo a trasportare dati tra frontend e API, non sono tabelle (oggi: ChatMessageDto, ProposalDto, AgentReply)
+│   ├── Dtos/                  ← classi che servono solo a trasportare dati tra frontend e API, non sono tabelle (oggi: ChatMessageDto, ProposalDto, AgentReply, ReadingStatsDto con PersonStatsDto e CompetitionDto)
 │   ├── Data/                  ← LifeOSDbContext + Migrations/ (migrazioni generate da EF: non modificarle a mano)
-│   └── Services/              ← integrazioni esterne (oggi: GoodreadsImportService.cs = import CSV; PendingActionService.cs = crea/conferma/rifiuta le modifiche proposte dagli agenti); in futuro Google Calendar, client Anthropic
+│   └── Services/              ← integrazioni esterne (oggi: GoodreadsImportService.cs = import CSV; PendingActionService.cs = crea/conferma/rifiuta le modifiche proposte dagli agenti; ReadingQueries.cs = query comuni "libri letti nell'anno" e challenge, usate da BookTools e StatsEndpoints); in futuro Google Calendar, client Anthropic
 │
 └── LifeOS.Web/                ← FRONTEND (Blazor WebAssembly, ancora template di default)
     ├── Program.cs             ← avvio dell'app nel browser, registra HttpClient
+    ├── Dockerfile, nginx.conf ← immagine Docker: i file pubblicati serviti da nginx
     ├── App.razor              ← router: decide quale pagina mostrare per ogni URL
     ├── _Imports.razor         ← "using" comuni a tutte le pagine
     ├── Layout/                ← struttura della pagina (menu laterale, layout)
-    ├── Models/                ← classi dei dati come li vede il frontend (oggi: BookItem, ImportResultItem, ChatMessageItem, ChatReplyItem, ProposalItem)
-    ├── Pages/                 ← pagine: Home (template), Books (/books: elenco, aggiunta libri, import CSV Goodreads tuo e di un'altra persona, es. Fra), Chat (/chat: conversazione con l'agente Libri)
+    ├── Models/                ← classi dei dati come li vede il frontend (oggi: BookItem, ImportResultItem, ChatMessageItem, ChatReplyItem, ProposalItem, ReadingStatsItem)
+    ├── Pages/                 ← pagine: Home (template), Books (/books: elenco, aggiunta libri, import CSV Goodreads tuo e di un'altra persona, es. Fra), Chat (/chat: conversazione con l'agente Libri), Stats (/stats: riquadri e grafici SVG, tu e Fra a confronto, con Stats.razor.css)
     └── wwwroot/               ← file statici: index.html, appsettings.json (ApiBaseUrl), CSS, icone, Bootstrap
 ```
 
@@ -128,6 +135,7 @@ LifeOS/
 > **Perché questa sezione:** descrive quali dati salva l'app e come sono collegati. È il "vocabolario" condiviso da tutti gli agenti.
 
 Il database è un file SQLite (`lifeos.db`). Il percorso è definito in `appsettings.json` → `ConnectionStrings:LifeOS` = `Data Source=lifeos.db` (percorso relativo: il file viene creato nella cartella da cui si avvia l'API, normalmente `LifeOS.Api/`).
+**Con Docker** il database è un altro file: `data/lifeos.db` (volume, vedi `docker-compose.yml`). Il 2026-11-06 è stato creato copiando `LifeOS.Api/lifeos.db`; da lì in poi i due file sono **indipendenti** (vedi §9 #27).
 
 `Data/LifeOSDbContext.cs` è la classe che "traduce" tra oggetti C# e tabelle; è registrata in `Program.cs` con `AddDbContext`.
 
@@ -189,6 +197,17 @@ dotnet run --project LifeOS.Web
 ```
 
 Backend e frontend sono due programmi separati: per usarli insieme vanno avviati entrambi (due terminali).
+
+> **Dopo ogni `dotnet build` riavvia il frontend** (Ctrl+C e di nuovo `dotnet run --project LifeOS.Web`): il server di sviluppo di Blazor conosce solo i file presenti quando è partito; la compilazione crea file con nomi nuovi e la pagina resta bloccata su "Loading" (nel browser: 404 su `_framework/LifeOS.Web.<codice>.wasm`). Anche l'API va riavviata per vedere le modifiche, e se è accesa la build fallisce perché il file `LifeOS.Api.exe` è bloccato.
+
+### In alternativa: avviare con Docker
+Serve **Docker Desktop** installato e acceso. Una sola volta: copiare `.env.example` in `.env` e metterci la chiave Anthropic (`ANTHROPIC_API_KEY=sk-ant-...`). Il `.env` è nel `.gitignore`.
+```bash
+docker compose up --build -d   # costruisce le immagini e avvia API + frontend in background
+docker compose logs -f api     # guarda i log dell'API (Ctrl+C per uscire dai log)
+docker compose down            # spegne tutto (i dati in data/ restano)
+```
+Poi apri http://localhost:5222 (API su http://localhost:5219, stesse porte di `dotnet run`: non usare i due modi insieme). Dopo una modifica al codice rieseguire `docker compose up --build -d`. In Docker l'API gira in ambiente **Production** (niente OpenAPI, niente user-secrets: la chiave arriva da `.env` come variabile `Anthropic__ApiKey`) e applica da sola le migrazioni all'avvio (`Database__MigrateOnStartup`). Su un altro PC: `git clone`, creare il `.env`, `docker compose up --build -d` (il database parte vuoto se `data/` non c'è).
 
 ### Salvare le modifiche su GitHub
 ```bash
@@ -342,6 +361,12 @@ LifeOS.Api ──► Orchestratore ──► Agenti (Sport, Cibo, Libri, Sociale
 | 2026-11-04 | Libri abbandonati come nuovo valore `ReadingStatus.Abandoned` (non una tabella né un campo a parte) | L'enum è salvato come testo: nessuna migrazione e nessun dato da convertire. Un abbandonato non conta per le challenge (contano solo i `Read`) ed è escluso dai candidati di alfabeto e sfida. |
 | 2026-11-04 | Import CSV di un'altra persona: un libro letto **senza data** e aggiunto su Goodreads **prima dell'anno in corso** diventa `ReadYearUnknown` (non conta per nessun anno); il valore si decide solo per i libri nuovi, un reimport non lo cambia | Scelta dell'utente: il CSV di Fra non ha nessuna data di lettura; 145 libri aggiunti in blocco a maggio-settembre 2025 sono letture passate e avrebbero gonfiato il suo 2025, mentre i 42 aggiunti a novembre 2026 sono le letture del 2026. |
 | 2026-11-04 | Import CSV: i libri registrati dalla chat (senza `GoodreadsId`) si **collegano** alla riga del CSV corrispondente (titolo + cognome, o titolo identico) invece di duplicarsi; lo stato "da leggere" del CSV non sovrascrive uno stato più avanzato, e date/pagine mancanti nel CSV non cancellano quelle salvate | Chi registra una lettura in chat e poi reimporta Goodreads non deve ritrovarsi doppioni o perdere ciò che ha detto in chat. |
+| 2026-11-04 | Grafici della pagina `/stats` disegnati in **SVG direttamente in Razor**, senza librerie (decide il punto aperto di §12.7) | Nessun pacchetto o JavaScript in più (§6.1), pieno controllo su colori e accessibilità; per due grafici semplici basta. Colori: coppia blu/arancione della palette di riferimento, verificata per il daltonismo. Coordinate SVG sempre con `CultureInfo.InvariantCulture` (con l'italiano "12,5" rompe il disegno); il `<text>` SVG dentro un ciclo va racchiuso in `<g>` (Razor lo scambia per un suo tag). Se servono grafici più ricchi, valutare ApexCharts.Blazor. |
+| 2026-11-04 | Query "libri letti nell'anno" e challenge spostate in `Services/ReadingQueries.cs` | Le usano sia l'agente sia la pagina delle statistiche: un solo posto = stessi numeri in chat e nei grafici. |
+| 2026-11-06 | Docker **in aggiunta** a `dotnet run`, non al suo posto; chiave in `.env` solo per Docker, user-secrets per `dotnet run` | Docker rende ripetibile l'avvio (anche su un altro PC) ed è uno standard da imparare; per sviluppare `dotnet run` resta più veloce (niente ricostruzione dell'immagine a ogni modifica). Gli user-secrets restano per lo sviluppo perché stanno fuori dal progetto e non si possono committare per errore. Frontend servito da nginx perché Blazor WebAssembly pubblicato è solo un insieme di file statici. |
+| 2026-11-06 | Migrazioni all'avvio solo se `Database:MigrateOnStartup` = true (attivo solo in Docker) | Su un PC nuovo il container crea il DB da solo; con `dotnet run` si continua con `dotnet ef database update`, così una migrazione non si applica mai per sbaglio. |
+| 2026-11-04 | Libri di un'altra persona in una tabella separata (`ReaderBook`) con l'interfaccia comune `IReadingRecord`, invece di un campo "chi l'ha letto" in `Books` | Scelta fatta all'arrivo di Fra (fase 5a): il codice esistente usava `db.Books` come "i miei libri", quindi una tabella separata evitava che i libri di Fra finissero per errore nelle tue statistiche e challenge; i libri di Fra hanno regole diverse (anno da `DateAdded`, `ReadYearUnknown`). **Superata dalla decisione del 2026-11-11** (riga sotto). |
+| 2026-11-11 | **Decisione dell'utente** (va contro la soluzione precedente, proposta dall'assistente IA): separare il **libro** dalla **lettura**. Modello futuro: `Books` = catalogo (titolo, autore, pagine, ISBN, `GoodreadsId`), `People` = chi legge (tu, Fra…), `Readings` = tabella ponte molti-a-molti (`PersonId`, `BookId`, stato, voto, date). Sparisce `ReaderBook` e probabilmente `IReadingRecord` | Titolo e autore sono del libro, voto/stato/date sono di chi lo legge: oggi lo stesso libro letto da entrambe è salvato due volte. Con il catalogo unico: niente duplicazioni, riletture e altre persone naturali, query tipo "libri letti da entrambe" semplici. Il rischio di mescolare i dati si gestisce con un filtro centralizzato (es. `MyReadings()`). Da fare **prima** di altre funzioni sui libri (fase 3 e seguenti), perché più codice si appoggia al modello attuale più costa cambiarlo. **Non ancora implementata**: vedi §9 #29. |
 | 2026-11-02 | Indirizzo dell'API in `LifeOS.Web/wwwroot/appsettings.json`, non nel codice | Si cambia (es. in produzione) senza toccare il C#. Non metterci segreti: il file è pubblico, scaricato dal browser. |
 
 ---
@@ -365,13 +390,18 @@ LifeOS.Api ──► Orchestratore ──► Agenti (Sport, Cibo, Libri, Sociale
 | 20 | **Cognome degli autori impreciso finché non si reimporta il CSV**: `Books.AuthorLastFirst` è vuoto per i libri già importati, quindi la challenge alfabeto usa l'ultima parola dell'autore (saltando Jr./Sr./II…). | Cognomi composti sbagliati, es. Carlos Ruiz Zafón → Z invece di R. | Reimportare il CSV di Goodreads da `/books`: l'import ora legge "Author l-f". |
 | 21 | **Riconoscimento dei libri della sfida per titolo**: un libro della lista "conta" solo se il titolo letto coincide (ignorando maiuscole, accenti, punteggiatura e sottotitolo). | Se tu o Fra leggete un'edizione con titolo diverso (es. tradotto: "Il nome della rosa" vs "The Name of the Rose") il libro non viene contato. | Aggiungere alla lista il titolo come compare su Goodreads; in futuro collegare gli elementi della lista a un ISBN o a più titoli alternativi. Caso noto nella sfida 2026: "Asimov (Fondazione / Destinazione cervello)" non coincide con nessun titolo reale. |
 | 22 | **Mancano rimozione e modifica** di libri della lista, di letture di Fra e di challenge. | Un errore confermato per sbaglio si corregge solo a mano nel DB. | Aggiungere proposte `Remove...`/`Update...` con lo stesso meccanismo di conferma. |
-| 24 | **Profilo dei gusti raggruppato per autore scritto esattamente uguale**: varianti come "Roy  Lewis" (doppio spazio) o traslitterazioni diverse contano come autori diversi; generi e temi sono dedotti dall'IA. | Un autore può comparire con meno libri del vero; l'IA può generalizzare troppo (es. "ti piace Calvino" con voti da 2,25 a 5). | Normalizzare il nome dell'autore nei raggruppamenti; metadati con generi (fase 3). |
+| 24 | **Generi e temi dedotti dall'IA; traslitterazioni diverse dello stesso autore** (spazi doppi, maiuscole e accenti sono già normalizzati con `BookMatching.AuthorKey`, ma "Dostoevskij"/"Dostoevsky" restano due autori). | L'IA può generalizzare troppo (es. "ti piace Calvino" con voti da 2,25 a 5). | Metadati con generi (fase 3). |
+| 25 | **Pagina `/stats` non ancora vista nel browser**: compilata e con dati verificati via API, ma lo screenshot automatico non funziona con Blazor WebAssembly. | Possibili difetti di impaginazione non visti. | Aprirla a mano e correggere. |
+| 27 | **Due database separati**: `dotnet run` usa `LifeOS.Api/lifeos.db`, Docker usa `data/lifeos.db` (copia del 2026-11-06). | Ciò che aggiungi in un modo non si vede nell'altro. | Usare un solo modo per i dati veri (consigliato: Docker), oppure ricopiare il file a server spenti. In futuro: puntare anche `dotnet run` a `data/`. |
+| 28 | **Docker non ancora provato**: file creati il 2026-11-06, ma Docker Desktop non era installato. | Possibili errori di build delle immagini o di permessi sul volume `data/`. | Installare Docker Desktop, `docker compose up --build -d`, controllare `/books`, `/chat`, `/stats`. |
+| 29 | **Libro e lettura mescolati nel modello**: `Book` (tuoi) e `ReaderBook` (di Fra) contengono sia i dati del libro sia quelli della lettura; lo stesso libro letto da due persone è salvato due volte, e serve `IReadingRecord` per non duplicare i calcoli. | Codice duplicato, riletture e una terza persona scomode, refactoring più costoso a ogni nuova funzione. | Refactoring deciso il 2026-11-11 (§8): `Books` catalogo + `People` + `Readings`. Passi: piano dettagliato → migrazione scritta a mano che unisce i ~620 libri tuoi e i 187 di Fra (doppioni per `GoodreadsId` o titolo + autore) → riscrittura di import, `PendingActionService`, `ReadingQueries`, strumenti dell'agente, challenge, statistiche, `/books` → verifica che i numeri restino identici (tu 43 / Fra 44 nel 2026, sfida 26–39, obiettivo 60). |
 | 13 | **Frontend non personalizzato**: titolo "LifeOS.Web", `lang="en"`, testi in inglese. | Aspetto da template. | Aggiornare `index.html` (`lang="it"`, titolo "LifeOS") e i testi. |
 
 ### Risolti
 
 | # | Problema | Soluzione | Data |
 |---|---|---|---|
+| 26 | Un libro aggiunto come "Letto" da `/books` non compariva in `/stats`: il modulo non aveva la data di fine, e senza `DateRead` un tuo libro non conta per nessun anno | Il modulo ha i campi pagine e "finito il" (proposta: oggi, solo se lo stato è Letto); la tabella mostra la data; `POST /api/books` mette `DateAdded` = oggi se manca e rifiuta date future e pagine ≤ 0. Il libro già inserito ("La stanza dei gatti") resta senza data finché non la si aggiunge | 2026-11-05 |
 | 23 | Libri aggiunti dalla chat duplicati reimportando il CSV di Goodreads; il reimport cancellava stato/date registrati in chat | L'import collega i libri senza `GoodreadsId` alla riga corrispondente (`FindUnlinked`) e unisce i dati senza perderli (`MergeReading`). Provato con il CSV di Fra: 8 collegati, nessun doppione | 2026-11-04 |
 | 19 | Chat: errore 400 "Messaggi non validi" dopo risposte vuote (#18) o lunghe (>4000 caratteri) dell'agente: l'API rifiutava la cronologia rimandata dal browser | In `POST /api/agents/books` il limite di 4000 caratteri e il controllo "non vuoto" valgono solo per la nuova domanda; nella cronologia le risposte vuote si scartano e quelle lunghe si accorciano a 4000. Provato con cronologia contenente un messaggio vuoto e uno da 5000 caratteri | 2026-11-03 |
 | 18 | Con domande complesse (es. "prospetto di lettura per due mesi") l'agente rispondeva **a vuoto** circa 4 volte su 10: dopo aver chiamato gli strumenti il modello si fermava senza scrivere il testo (nei log, ultimo messaggio con solo ragionamento vuoto) | **Causa vera:** il limite predefinito di token in uscita del connettore Anthropic è basso (~1000); il modello lo esauriva ragionando e il testo usciva vuoto o tagliato. **Soluzione:** `AsIChatClient(model, maxTokens)` in `Program.cs` con `Anthropic:MaxOutputTokens` = 8000 in `appsettings.json`. Reti di sicurezza in `BookAgent.AskAsync`: un secondo tentativo se il testo è vuoto (non se è stata creata una proposta), poi una chiamata senza strumenti con i dati già letti, infine un messaggio di cortesia. Provato: 6 prospetti su 6 completi (9-14 s) | 2026-11-03 |
@@ -433,6 +463,11 @@ LifeOS.Api ──► Orchestratore ──► Agenti (Sport, Cibo, Libri, Sociale
 | 2026-11-03 | Corretto il bug delle risposte vuote dell'agente Libri (#18, vedi "Risolti"): nuovi tentativi in `BookAgent.AskAsync`. Build: 0 errori, 0 avvisi. |
 | 2026-11-04 | Sfida con Fra completata con le regole dell'utente: punti 0,5–10 (5 di default); autori ricavati dai titoli (ortografia di Goodreads dove il libro è in libreria; vuoti per Delitto e castigo, Il massacro di Dio, L'energetismo segreto della vita); voce "Un libro qualsiasi di Isaac Asimov" (`AnyBookByAuthor`); aggiunti "La vita istruzioni per l'uso" (5) e "M. Il figlio del secolo" (8), ignorato "L'invenzione di Morel"; Ben-Hur con autore Lew Wallace (la versione per ragazzi letta dall'utente non vale). `BookMatching` ora accetta titoli che iniziano/finiscono con quello della lista se l'autore coincide. Date facoltative per i libri di Fra (`ReaderBook.DateAdded`). Registrati i 9 libri di Fra senza data. Migrazione `ListItemAnyAuthorAndReaderDateAdded` applicata. Verifica: Eli 26, Fra 39 (il foglio dell'utente dice 37,5 ma la somma dei suoi 9 libri è 39). Lista: 58 libri, 273 punti. Build: 0 errori, 0 avvisi. |
 | 2026-11-04 | `ChallengeListItem.Points` da `int` a `decimal` (0,5–100: i punteggi reali sono 1,5, 6,5…) e `Author` facoltativo (la lista reale ha solo titoli: si confronta per titolo). Migrazione `DecimalChallengePoints` applicata (tabella vuota, nessun dato perso). Caricata con uno script (su richiesta dell'utente, non dall'agente) la **Sfida 2026 contro Fra**: 56 libri, 260 punti totali; 3 libri senza punteggio esclusi. Verifica: il codice riconosce da solo i 7 libri dell'utente (26 punti, come nel suo foglio) più Ben-Hur (letto il 2026-01-29, da chiarire). Letture di Fra ancora da inserire (servono le date). Build: 0 errori, 0 avvisi. |
+| 2026-11-06 | Docker: `LifeOS.Api/Dockerfile`, `LifeOS.Web/Dockerfile` + `nginx.conf`, `docker-compose.yml` (porte 5219/5222, volume `data/`), `.dockerignore`, `.env.example`; `data/` nel `.gitignore`; in `Program.cs` migrazioni all'avvio con `Database:MigrateOnStartup`. Copiato il DB in `data/`. Verificato che la chiave Anthropic non è mai stata committata. Aperti #27, #28. Build: 0 errori, 0 avvisi. **Docker non ancora provato.** |
+| 2026-11-11 | Decisione dell'utente: separare il catalogo dei libri dalle letture (`Books` + `People` + `Readings`), contro la soluzione attuale a due tabelle (`Book`/`ReaderBook` + `IReadingRecord`). Annotata in §8 e §9 #29. **Solo documentazione: nessuna modifica al codice.** |
+| 2026-11-05 | Corretto #26: in `/books` il modulo ha pagine e data di fine (`BookItem` con `Pages`, `DateRead`, `DateAdded`), la tabella mostra "Finito il"; controlli in `POST /api/books`. Build: 0 errori, 0 avvisi. |
+| 2026-11-04 | Scoperto perché `/stats` restava su "Loading": frontend avviato prima della build (404 sul nuovo `.wasm`). Aggiunta in §5 la regola "dopo ogni build riavvia il frontend". |
+| 2026-11-04 | Fase 5b: pagina `/stats` (`Pages/Stats.razor` + `.razor.css`, link "Statistiche" nel menu, `Models/ReadingStatsItem.cs`) con riquadri (libri, pagine, voto medio, punteggio sfida), grafico a barre dei libri per mese (tu vs persona scelta, dettaglio al passaggio del mouse) e linea cumulativa della challenge a numero contro il ritmo previsto, più tabella. Nuovi `Endpoints/StatsEndpoints.cs` (`GET /api/stats/books`), `Dtos/ReadingStatsDto.cs`, `Services/ReadingQueries.cs` (query spostate da `BookTools`), `CompetitiveChallenge.Scores`. Profilo dei gusti: autori raggruppati con `BookMatching.AuthorKey`. Verificato l'endpoint: tu 43 libri, Fra 44 (43 senza data), sfida 26–39, obiettivo 60. Aperto #25. Build: 0 errori, 0 avvisi. |
 | 2026-11-04 | Importato il CSV di Fra (187 libri, tutti letti e **senza data**): 179 nuovi, 8 collegati ai libri registrati in chat (restano solo-chat "Il quinto figlio" e "Il maestro e Margherita"); 145 con anno sconosciuto, 44 contano per il 2026, 0 per il 2025. Punteggio sfida invariato (Eli 26, Fra 39). Nuovo campo `ReaderBook.ReadYearUnknown` (migrazione `ReaderBookYearUnknown`); `GoodreadsImportService` collega i libri della chat e unisce i dati senza perderli (`FindUnlinked`, `MergeReading`), anche per i tuoi libri: risolto #23. `GetReaderYearSummary` riporta anche i libri ad anno sconosciuto. Copia del DB prima dell'import nello scratchpad della sessione. Build: 0 errori, 0 avvisi. |
 | 2026-11-04 | Fase 2, consigli: nuovo stato `ReadingStatus.Abandoned` (import Goodreads: scaffali "dnf", "did-not-finish", "*abandon*", "*abbandon*"; dalla chat: `ProposeReading` con `abandoned = true`; in `/books` "Abbandonato"). Nuovi strumenti in `BookTools`: `GetTasteProfile`, `GetToReadCandidates` (pila ordinata per voto medio dato all'autore), `CheckBooksInLibrary` (evita di consigliare libri già letti). Istruzioni di `BookAgent` per i consigli (prima la pila, poi libri nuovi controllati). Nessuna migrazione necessaria. Provato via API: consigli brevi dalla pila (6 s) e 5 libri nuovi (12 s), con motivazioni verificate sul DB; proposta "abbandonato" corretta (rifiutata). Aperto #24. Build: 0 errori, 0 avvisi. |
 | 2026-11-04 | Data di inizio lettura: campo `DateStarted` in `Book` e `ReaderBook` (migrazione `AddDateStarted` applicata). Lo strumento `ProposeReaderBook` è sostituito da `ProposeReading` (libro iniziato o finito, tuo o di un'altra persona, date di inizio/fine facoltative, controlli: non nel futuro, inizio ≤ fine); nuovo `PendingActionType.AddMyBook`; la conferma aggiorna il libro esistente invece di duplicarlo (§8). `GetBooksByStatus` restituisce anche la data di inizio. Provato via API: proposte corrette per te e per Fra; con una lettrice di prova "iniziato il 30/10" + "finito il 2/11" → un solo record Read con entrambe le date (dati di prova cancellati). Aperto #23. Build: 0 errori, 0 avvisi. |
@@ -511,7 +546,7 @@ LifeOS.Api ──► Orchestratore ──► Agenti (Sport, Cibo, Libri, Sociale
 | 3 | Fonti esterne: metadati (Open Library/Google Books), poi ricerche web su siti scelti | da fare |
 | 4 | Proattività: processo settimanale, sezione "suggerimenti" nell'app, impostazione per spegnerla | da fare |
 | 5a | Sfida competitiva: `CompetitiveChallenge`, `Reader`/`ReaderBook`, lista con punti; dalla chat (con conferma) si crea la sfida, si aggiungono libri alla lista e letture di Fra; import CSV di Fra in `/books`; strumenti `GetReaderYearSummary`, `GetCatchUpOptions` (piano "goloso" per superarla con meno pagine) | **fatto** (2026-11-04, provato via API con dati di prova poi cancellati) |
-| 5b | Grafici: statistiche tue e di Fra a confronto (pagina dedicata) | da fare |
+| 5b | Grafici: statistiche tue e di Fra a confronto (pagina dedicata) | **fatto** (2026-11-04: `/stats`; da guardare nel browser, #25) |
 | V | **Data visualization e Home** (§12.7): percorso separato, indipendente dall'agente Libri | da fare |
 | — | Già fatto prima della specifica: agente con 4 strumenti (riepilogo annuale, libri per stato, avanzamento challenge a numero, salva obiettivo), pagina `/chat` con memoria della conversazione | fatto (§11) |
 
@@ -529,4 +564,4 @@ LifeOS.Api ──► Orchestratore ──► Agenti (Sport, Cibo, Libri, Sociale
 - **Obiettivo:** una **Home** che dà un recap della vita: sezioni per libri, sport, cibo, sociale, studio, con **grafici e tabelle**. Da sviluppare prima o dopo l'agente Libri: le due cose sono indipendenti.
 - **Libri (primo candidato):** libri letti per mese/anno, pagine, voti, avanzamento challenge, confronto con Fra.
 - **Altri ambiti:** si aggiungono quando esistono i dati (cibo, ciclo, studio…); attenzione ai dati sensibili (#11) solo se passano dall'IA: i grafici sono calcolati dal codice e non richiedono l'IA.
-- **Da decidere:** libreria grafici per Blazor WebAssembly (nessun JavaScript a mano, vedi §6.1: valutare librerie .NET come ApexCharts.Blazor o MudBlazor, oppure SVG scritto in Razor); endpoint API dedicati di sola lettura (`/api/stats/...`).
+- ~~**Da decidere:**~~ deciso il 2026-11-04: **SVG scritto in Razor** (vedi §8), già usato in `/stats`. Opzioni valutate: libreria grafici per Blazor WebAssembly (nessun JavaScript a mano, vedi §6.1: valutare librerie .NET come ApexCharts.Blazor o MudBlazor, oppure SVG scritto in Razor); endpoint API dedicati di sola lettura (`/api/stats/...`).

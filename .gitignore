@@ -495,3 +495,6 @@ token.json
 credentials*.json
 token*.json
 client_secret*.json
+
+# Database usato da Docker (volume di docker-compose.yml)
+data/

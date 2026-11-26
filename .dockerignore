@@ -1,0 +1,15 @@
+# File da NON copiare nelle immagini Docker: risultati di compilazione (vengono rifatti
+# dentro il container), database e segreti (non devono mai finire in un'immagine).
+**/bin/
+**/obj/
+**/*.db
+**/*.db-shm
+**/*.db-wal
+data/
+.env
+**/credentials*.json
+**/token*.json
+**/client_secret*.json
+.git/
+.vs/
+.vscode/

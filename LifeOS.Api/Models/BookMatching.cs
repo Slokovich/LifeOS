@@ -44,6 +44,12 @@ public static class BookMatching
     private static bool StartsWithWords(string start, string text) =>
         start.Length > 0 && (text.StartsWith(start + " ") || text.EndsWith(" " + start));
 
+    /// <summary>
+    /// Chiave per raggruppare i libri per autore: "Roy  Lewis", "roy lewis" e "Émile Zola"/"Emile Zola"
+    /// diventano la stessa chiave (minuscole, senza accenti né spazi doppi). Usata dal profilo dei gusti.
+    /// </summary>
+    public static string AuthorKey(string author) => Normalize(author);
+
     /// <summary>Titolo senza sottotitolo (dopo ":" o "(") e normalizzato.</summary>
     private static string NormalizeTitle(string title)
     {
