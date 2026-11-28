@@ -1,0 +1,46 @@
+# Workflow di integrazione continua (CI): a ogni push o pull request su main
+# GitHub scarica il codice su una macchina pulita e prova a compilarlo.
+# Se la compilazione fallisce, il commit viene segnato con una X su GitHub.
+name: CI
+
+# Quando parte il workflow
+on:
+  push: # a ogni push su main
+    branches: [main]
+  pull_request: # a ogni Pull Request su main
+    branches: [main]
+  workflow_dispatch: # permette di avviarlo a mano dalla scheda "Actions" di GitHub
+
+# Permessi minimi: il workflow legge solo il codice, non scrive nulla nel repository
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build .NET
+    runs-on: ubuntu-latest # macchina Linux fornita gratis da GitHub (ogni job ha ilsuo server)
+
+    steps:
+      # 1. Scarica il codice del repository
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      # 2. Installa lo stesso SDK .NET usato in locale (9.0.x, vedi CLAUDE.md §2)
+      - name: Installa .NET 9
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 9.0.x
+
+      # 3. Scarica i pacchetti NuGet
+      - name: Restore
+        run: dotnet restore LifeOS.sln
+
+      # 4. Compila tutto in Release; --no-restore perché i pacchetti ci sono già
+      - name: Build
+        run: dotnet build LifeOS.sln --configuration Release --no-restore
+
+      # 5. Compila le immagini Docker 
+      - name: Build immagini Docker
+        run: docker compose build
+        env:
+          ANTHROPIC_API_KEY: finta-solo-per-il-ci # la vera chiave non serve per costruire
