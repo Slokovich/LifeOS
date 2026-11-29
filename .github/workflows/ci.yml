@@ -39,7 +39,7 @@ jobs:
       - name: Build
         run: dotnet build LifeOS.sln --configuration Release --no-restore
 
-      # 5. Esegue i test i test automatici (già compilati in #4)
+      # 5. Esegue i test automatici (già compilati in #4)
       - name: Test
         run: dotnet test LifeOS.sln --no-build --configuration Release
 
