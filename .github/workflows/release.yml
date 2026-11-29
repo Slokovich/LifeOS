@@ -1,0 +1,48 @@
+# costruisce e pubblica le immagini docker in github container registry
+name: release docker images
+
+on:
+  push:
+    tags: ['v*']          # parte solo quando fai push di un tag che inizia con "v" (es. v0.1.0)
+
+permissions:
+  contents: read
+  packages: write         # permesso di pubblicare su GitHub Container Registry
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      # 1. scarica il codice del repository
+      - name: Checkout
+        uses: actions/checkout@v5
+
+      # 2. Accesso a GHCR con il token automatico del workflow (nessun secret da creare)
+      - name: Login a GHCR
+        uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      # 3. builda l'immagine di docker del backend
+      - name: Immagine API
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          file: LifeOS.Api/Dockerfile
+          push: true
+          tags: |
+            ghcr.io/slokovich/lifeos-api:${{ github.ref_name }}
+            ghcr.io/slokovich/lifeos-api:latest
+
+      # 4. builda l'immagine di docker del frontend
+      - name: Immagine WEB
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          file: LifeOS.Web/Dockerfile
+          push: true
+          tags: |
+            ghcr.io/slokovich/lifeos-web:${{ github.ref_name }}
+            ghcr.io/slokovich/lifeos-web:latest
