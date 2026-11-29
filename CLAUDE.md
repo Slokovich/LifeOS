@@ -3,7 +3,7 @@
 > **A cosa serve questo file.** È il punto di partenza per chiunque lavori su LifeOS: persone (anche non esperte di programmazione) e assistenti IA (Claude Code, Copilot, ecc.). Spiega cos'è il progetto, com'è organizzato, come avviarlo, quali scelte sono state fatte e quali problemi sono noti.
 > Claude Code lo legge automaticamente all'inizio di ogni sessione, quindi tutto ciò che è scritto qui diventa "contesto" per l'IA.
 
-**Ultimo aggiornamento:** 2026-11-29 (primi test automatici: progetto `LifeOS.Api.Tests`, test nella CI, §7 convenzioni test)
+**Ultimo aggiornamento:** 2026-11-29 (code review automatica di Claude sulle PR, §5 e §8)
 **Repository GitHub (pubblico):** https://github.com/Slokovich/LifeOS — branch principale `main`
 
 ---
@@ -92,7 +92,8 @@ LifeOS/
 ├── docker-compose.yml         ← avvia API + frontend in Docker con un comando (§5)
 ├── .dockerignore              ← file da non copiare nelle immagini (bin, obj, db, segreti)
 ├── .env.example               ← modello del file .env (il .env vero, con la chiave, NON va su git)
-├── .github/workflows/ci.yml   ← CI su GitHub Actions: a ogni push/PR su main compila .NET e le immagini Docker (§5)
+├── .github/workflows/ci.yml   ← CI su GitHub Actions: a ogni push/PR su main compila .NET, esegue i test e costruisce le immagini Docker (§5)
+├── .github/workflows/claude-review.yml ← code review di Claude su ogni PR (commenti sulla PR, nessuna modifica al codice) (§5)
 ├── data/                      ← database usato da Docker (volume; escluso da git)
 │
 ├── LifeOS.Api/                ← BACKEND (server)
@@ -227,6 +228,8 @@ gh pr create --fill              # apre la pull request verso main (la CI parte 
 git switch main; git pull; git branch -d tipo/descrizione
 ```
 **CI (GitHub Actions):** dopo ogni `git push` su `main` GitHub esegue `.github/workflows/ci.yml` su una macchina pulita: `dotnet restore` + `dotnet build` (Release), `dotnet test` (i test di `LifeOS.Api.Tests`, `--no-build`) e `docker compose build` (con una `ANTHROPIC_API_KEY` finta: serve solo perché `docker-compose.yml` la esige). Risultato nella scheda **Actions** del repository o con `gh run list`. Si può avviare a mano (`workflow_dispatch`). Parte anche su ogni pull request verso `main`: prima del merge controllare che sia verde.
+
+**Code review di Claude:** `.github/workflows/claude-review.yml` (action `anthropics/claude-code-action@v1`) parte quando si apre una PR e a ogni nuovo push sulla PR: Claude legge le modifiche e lascia commenti in italiano seguendo questo file. Può **solo** leggere la PR e commentare (`--allowedTools`). Servono la **Claude GitHub App** installata sul repository e il secret `ANTHROPIC_API_KEY` (Settings → Secrets and variables → Actions; creato il 2026-11-29). Costo: qualche centesimo a PR sulla stessa chiave dell'app (vedi #16 per la scadenza: rinnovarla anche nel secret). I commenti vanno valutati, non applicati a occhi chiusi. Nota: sulla PR che **modifica** il workflow la review fallisce, perché l'action esige che il file sia identico a quello su `main`.
 
 Test in locale: `dotnet test` (tutti) o `dotnet test LifeOS.Api.Tests` (solo il progetto di test).
 
@@ -389,6 +392,7 @@ LifeOS.Api ──► Orchestratore ──► Agenti (Sport, Cibo, Libri, Sociale
 | 2026-11-06 | Migrazioni all'avvio solo se `Database:MigrateOnStartup` = true (attivo solo in Docker) | Su un PC nuovo il container crea il DB da solo; con `dotnet run` si continua con `dotnet ef database update`, così una migrazione non si applica mai per sbaglio. |
 | 2026-11-04 | Libri di un'altra persona in una tabella separata (`ReaderBook`) con l'interfaccia comune `IReadingRecord`, invece di un campo "chi l'ha letto" in `Books` | Scelta fatta all'arrivo di Fra (fase 5a): il codice esistente usava `db.Books` come "i miei libri", quindi una tabella separata evitava che i libri di Fra finissero per errore nelle tue statistiche e challenge; i libri di Fra hanno regole diverse (anno da `DateAdded`, `ReadYearUnknown`). **Superata dalla decisione del 2026-11-11** (riga sotto). |
 | 2026-11-11 | **Decisione dell'utente** (va contro la soluzione precedente, proposta dall'assistente IA): separare il **libro** dalla **lettura**. Modello futuro: `Books` = catalogo (titolo, autore, pagine, ISBN, `GoodreadsId`), `People` = chi legge (tu, Fra…), `Readings` = tabella ponte molti-a-molti (`PersonId`, `BookId`, stato, voto, date). Sparisce `ReaderBook` e probabilmente `IReadingRecord` | Titolo e autore sono del libro, voto/stato/date sono di chi lo legge: oggi lo stesso libro letto da entrambe è salvato due volte. Con il catalogo unico: niente duplicazioni, riletture e altre persone naturali, query tipo "libri letti da entrambe" semplici. Il rischio di mescolare i dati si gestisce con un filtro centralizzato (es. `MyReadings()`). Da fare **prima** di altre funzioni sui libri (fase 3 e seguenti), perché più codice si appoggia al modello attuale più costa cambiarlo. **Non ancora implementata**: vedi §9 #29. |
+| 2026-11-29 | Code review automatica con `claude-code-action` sulle PR, con strumenti limitati a leggere e commentare | Secondo parere su ogni modifica (anche su quelle scritte con l'IA) senza dare all'agente il potere di cambiare il codice o fare merge: la decisione resta all'utente. Sicuro sul repository pubblico perché l'action parte solo per chi ha accesso in scrittura e salta le PR da fork. |
 | 2026-11-02 | Indirizzo dell'API in `LifeOS.Web/wwwroot/appsettings.json`, non nel codice | Si cambia (es. in produzione) senza toccare il C#. Non metterci segreti: il file è pubblico, scaricato dal browser. |
 
 ---
@@ -402,7 +406,7 @@ LifeOS.Api ──► Orchestratore ──► Agenti (Sport, Cibo, Libri, Sociale
 | # | Problema | Effetto | Soluzione proposta |
 |---|---|---|---|
 | 15 | **Endpoint `GET /api/ping-ai` e `GET /api/agents/books`** (`Endpoints/AiEndpoints.cs`) senza autenticazione: chiunque raggiunga l'API può chiamarli e far spendere token. Ora `/api/agents/books` è un `POST` usato dalla pagina `/chat`. | Costo piccolo in locale, ma da chiudere prima di esporre l'API su internet. | Eliminare `/api/ping-ai` (inutile ora che l'agente funziona); sostituire `/api/agents/books` con l'orchestratore; aggiungere autenticazione. |
-| 16 | **Scadenza della chiave API Anthropic** circa 2027-02-01. | Dopo quella data le chiamate IA falliscono (errore 401). | Creare una nuova chiave e rieseguire `dotnet user-secrets set "Anthropic:ApiKey" ... --project LifeOS.Api`. |
+| 16 | **Scadenza della chiave API Anthropic** circa 2027-02-01. | Dopo quella data le chiamate IA falliscono (errore 401), anche la code review sulle PR. | Creare una nuova chiave, rieseguire `dotnet user-secrets set "Anthropic:ApiKey" ... --project LifeOS.Api` e aggiornare il secret `ANTHROPIC_API_KEY` su GitHub (`gh secret set ANTHROPIC_API_KEY`). |
 | 6 | **`UseHttpsRedirection` con profilo `http`**. | Avviso nei log "Failed to determine the https port"; nessun effetto pratico. | Avviare con `--launch-profile https` oppure attivare il redirect solo fuori da Development. |
 | 8 | **Modelli condivisi assenti**: i modelli stanno solo in `LifeOS.Api`. | Il frontend ridefinisce le stesse classi (già successo con `Web/Models/BookItem`, copia semplificata di `Book`: se cambia `Book`, aggiornarla a mano). | Creare un progetto `LifeOS.Shared` per i DTO usati da entrambi. |
 | 9 | **Modelli mancanti** per alcune funzioni: allenamenti pianificati, sedute dallo psicologo (oggi previste solo da calendario). (Le challenge di lettura ci sono dal 2026-11-03: `Challenge` e sottoclassi.) | Gli agenti Sport e Sociale non hanno dove salvare questi dati. | Valutare `Workout` ed eventuale `TherapySession`. |
@@ -488,6 +492,7 @@ LifeOS.Api ──► Orchestratore ──► Agenti (Sport, Cibo, Libri, Sociale
 | 2026-11-04 | `ChallengeListItem.Points` da `int` a `decimal` (0,5–100: i punteggi reali sono 1,5, 6,5…) e `Author` facoltativo (la lista reale ha solo titoli: si confronta per titolo). Migrazione `DecimalChallengePoints` applicata (tabella vuota, nessun dato perso). Caricata con uno script (su richiesta dell'utente, non dall'agente) la **Sfida 2026 contro Fra**: 56 libri, 260 punti totali; 3 libri senza punteggio esclusi. Verifica: il codice riconosce da solo i 7 libri dell'utente (26 punti, come nel suo foglio) più Ben-Hur (letto il 2026-01-29, da chiarire). Letture di Fra ancora da inserire (servono le date). Build: 0 errori, 0 avvisi. |
 | 2026-11-06 | Docker: `LifeOS.Api/Dockerfile`, `LifeOS.Web/Dockerfile` + `nginx.conf`, `docker-compose.yml` (porte 5219/5222, volume `data/`), `.dockerignore`, `.env.example`; `data/` nel `.gitignore`; in `Program.cs` migrazioni all'avvio con `Database:MigrateOnStartup`. Copiato il DB in `data/`. Verificato che la chiave Anthropic non è mai stata committata. Aperti #27, #28. Build: 0 errori, 0 avvisi. **Docker non ancora provato.** |
 | 2026-11-11 | Decisione dell'utente: separare il catalogo dei libri dalle letture (`Books` + `People` + `Readings`), contro la soluzione attuale a due tabelle (`Book`/`ReaderBook` + `IReadingRecord`). Annotata in §8 e §9 #29. **Solo documentazione: nessuna modifica al codice.** |
+| 2026-11-29 | Code review di Claude sulle PR: nuovo `.github/workflows/claude-review.yml` (scritto insieme all'utente), secret `ANTHROPIC_API_KEY` su GitHub, Claude GitHub App. Decisione in §8, aggiornato #16. |
 | 2026-11-29 | Primi test automatici (PR #3): progetto `LifeOS.Api.Tests` (xUnit, .NET 9) nella soluzione, `BookMatchingTests.cs` con 6 test (titolo identico, maiuscole, accenti, aggiunte di Goodreads tra parentesi, Ben-Hur di altro autore, "un libro qualsiasi di Asimov"); step `dotnet test` nella CI (Passed: 6). Convenzioni dei test in §7; aggiornato #12. Build: 0 errori. |
 | 2026-11-29 | Prima pull request (#1): action della CI a `@v5`, risolto #30. Introdotto in §5 il lavoro con branch + PR. |
 | 2026-11-28 | Workflow CI `.github/workflows/ci.yml` (scritto insieme all'utente): restore + build .NET e `docker compose build` a ogni push/PR su `main`. Primo run riuscito (1m20s). Ripristinato `.env.example`. Aggiornato #28, aperto #30. |
