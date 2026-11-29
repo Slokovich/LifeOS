@@ -38,6 +38,9 @@ public static class AiEndpoints
             return "L'ultimo messaggio deve essere una domanda dell'utente.";
         if (messages.Any(m => m.Role is not ("user" or "assistant")))
             return "Messaggi non validi (ruolo sconosciuto).";
+        // L'agente di una risposta arriva dal browser e finisce nelle etichette di OrchestratorAgent.ForAgent: solo nomi noti.
+        if (messages.Any(m => m.Agent is not (null or OrchestratorAgent.Books or OrchestratorAgent.Learning)))
+            return "Messaggi non validi (agente sconosciuto).";
         // La domanda nuova dell'utente deve essere non vuota e al massimo di 4000 caratteri.
         if (string.IsNullOrWhiteSpace(messages[^1].Text) || messages[^1].Text.Length > 4000)
             return "La domanda è vuota o supera i 4000 caratteri.";

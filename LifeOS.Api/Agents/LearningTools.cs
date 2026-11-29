@@ -85,8 +85,9 @@ public class LearningTools(LifeOSDbContext db, PendingActionService pending)
         if (totalHours is <= 0 or > 1000)
             return new { error = "La durata deve essere tra 0 e 1000 ore." };
         // Stessi limiti delle colonne del database (LifeOSDbContext).
-        if (title.Length > 300 || topic.Length > 100 || platform.Length > 100)
-            return new { error = "Titolo (max 300), argomento e piattaforma (max 100) troppo lunghi." };
+        // Titolo max 200 (il DB ne accetta 300): così il riassunto della proposta resta sotto i 500 caratteri di PendingAction.Summary.
+        if (title.Length > 200 || topic.Length > 100 || platform.Length > 100)
+            return new { error = "Titolo (max 200), argomento e piattaforma (max 100) troppo lunghi." };
 
         Proposals.Add(await pending.ProposeCourseAsync(title.Trim(), topic.Trim(), platform.Trim(), totalHours));
         return new { proposed = true, note = "Proposta creata, NON ancora salvata: l'utente deve premere Conferma. Non dire che è stato salvato." };
@@ -103,6 +104,7 @@ public class LearningTools(LifeOSDbContext db, PendingActionService pending)
         var course = await db.Courses.FindAsync(courseId);
         if (course is null) return new { error = "Corso non trovato: controlla l'id con GetCourses." };
         if (minutes is < 1 or > 720) return new { error = "I minuti devono essere tra 1 e 720." };
+        if (notes?.Length > 500) return new { error = "Le note possono avere al massimo 500 caratteri." };
         if (date > DateOnly.FromDateTime(DateTime.Today)) return new { error = "La sessione non può essere nel futuro: registra solo lo studio già fatto." };
 
         // Orario non noto: mezzogiorno del giorno indicato, così il giorno resta giusto in ogni fuso.
