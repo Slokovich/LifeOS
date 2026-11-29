@@ -39,7 +39,11 @@ jobs:
       - name: Build
         run: dotnet build LifeOS.sln --configuration Release --no-restore
 
-      # 5. Compila le immagini Docker 
+      # 5. Esegue i test i test automatici (giàcompilati in #4)
+      - name: Test
+        run: dotnet test LifeOS.sln --no-build --configuration Release
+
+      # 6. Compila le immagini Docker 
       - name: Build immagini Docker
         run: docker compose build
         env:
