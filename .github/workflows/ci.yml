@@ -24,6 +24,7 @@ jobs:
   build:
     name: Build .NET
     runs-on: ubuntu-latest # macchina Linux fornita gratis da GitHub (ogni job ha il suo server)
+    timeout-minutes: 15   # se qualcosa si blocca, il job si ferma invece di restare acceso fino a 6 ore
 
     steps:
       # 1. Scarica il codice del repository
