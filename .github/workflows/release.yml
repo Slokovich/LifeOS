@@ -10,7 +10,14 @@ permissions:
   packages: write         # permesso di pubblicare su GitHub Container Registry
 
 jobs:
+  ci:
+    uses: ./.github/workflows/ci.yml  # esegue il workflow di integrazione continua (ci.yml)
+    with:
+      skip_docker: true  # salta la build delle immagini docker, che viene fatta in questo workflow
+
+  # Pubblica le immagini solo se la CI è passata (needs: ci)
   publish:
+    needs: ci
     runs-on: ubuntu-latest
     steps:
       # 1. scarica il codice del repository
@@ -25,7 +32,7 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
-      # 3. builda l'immagine di docker del backend
+      # 3. Costruisce e pubblica l'immagine Docker del backend
       - name: Immagine API
         uses: docker/build-push-action@v7
         with:
@@ -36,7 +43,7 @@ jobs:
             ghcr.io/slokovich/lifeos-api:${{ github.ref_name }}
             ghcr.io/slokovich/lifeos-api:latest
 
-      # 4. builda l'immagine di docker del frontend
+      # 4. Costruisce e pubblica l'immagine Docker del frontend
       - name: Immagine WEB
         uses: docker/build-push-action@v7
         with:

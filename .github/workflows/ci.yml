@@ -10,6 +10,11 @@ on:
   pull_request: # a ogni Pull Request su main
     branches: [main]
   workflow_dispatch: # permette di avviarlo a mano dalla scheda "Actions" di GitHub
+  workflow_call: # permette ad altri workflow di eseguire questo (es. release.yml)
+    inputs:
+      skip_docker:        # se true, salta la build delle immagini Docker (la fa già chi chiama)
+        type: boolean
+        default: false
 
 # Permessi minimi: il workflow legge solo il codice, non scrive nulla nel repository
 permissions:
@@ -43,8 +48,9 @@ jobs:
       - name: Test
         run: dotnet test LifeOS.sln --no-build --configuration Release
 
-      # 6. Compila le immagini Docker 
+      # 6. Compila le immagini Docker (saltato quando lo chiama release.yml)
       - name: Build immagini Docker
+        if: ${{ inputs.skip_docker != true }} # salta questo step se skip_docker=true
         run: docker compose build
         env:
           ANTHROPIC_API_KEY: finta-solo-per-il-ci # la vera chiave non serve per costruire
