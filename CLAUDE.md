@@ -3,7 +3,7 @@
 > **A cosa serve questo file.** È il punto di partenza per chiunque lavori su LifeOS: persone (anche non esperte di programmazione) e assistenti IA (Claude Code, Copilot, ecc.). Spiega cos'è il progetto, com'è organizzato, come avviarlo, quali scelte sono state fatte e quali problemi sono noti.
 > Claude Code lo legge automaticamente all'inizio di ogni sessione, quindi tutto ciò che è scritto qui diventa "contesto" per l'IA.
 
-**Ultimo aggiornamento:** 2026-11-29 (action della CI a v5, risolto #30; lavoro con branch e PR, §5)
+**Ultimo aggiornamento:** 2026-11-29 (primi test automatici: progetto `LifeOS.Api.Tests`, test nella CI, §7 convenzioni test)
 **Repository GitHub (pubblico):** https://github.com/Slokovich/LifeOS — branch principale `main`
 
 ---
@@ -74,6 +74,7 @@ LifeOS è un'**app personale** che aiuta a organizzare la vita quotidiana (sport
 | Lettura CSV | CsvHelper | 33.0.1 | usato da `GoodreadsImportService` per leggere l'export di Goodreads |
 | Documentazione API | OpenAPI | 9.0.22 | disponibile su `/openapi/v1.json` in Development |
 | UI | Bootstrap | (incluso in `wwwroot/lib`) | template di default |
+| Test | xUnit | `xunit` 2.9.2, `xunit.runner.visualstudio` 2.8.2, `Microsoft.NET.Test.Sdk` 17.12.0, `coverlet.collector` 6.0.2 | progetto `LifeOS.Api.Tests` (modello `dotnet new xunit`); si lanciano con `dotnet test` |
 | Container | Docker + Docker Compose | immagini `mcr.microsoft.com/dotnet/sdk:9.0`, `aspnet:9.0`, `nginx:1.27-alpine` | facoltativo: alternativa a `dotnet run` (vedi §5) |
 
 > **Regola:** i pacchetti `Microsoft.EntityFrameworkCore.*` e `Microsoft.AspNetCore.*` devono restare sulla **stessa versione 9.0.x**. Non aggiornarli alla 10.x senza prima portare tutto il progetto a .NET 10.
@@ -108,6 +109,9 @@ LifeOS/
 │   ├── Dtos/                  ← classi che servono solo a trasportare dati tra frontend e API, non sono tabelle (oggi: ChatMessageDto, ProposalDto, AgentReply, ReadingStatsDto con PersonStatsDto e CompetitionDto)
 │   ├── Data/                  ← LifeOSDbContext + Migrations/ (migrazioni generate da EF: non modificarle a mano)
 │   └── Services/              ← integrazioni esterne (oggi: GoodreadsImportService.cs = import CSV; PendingActionService.cs = crea/conferma/rifiuta le modifiche proposte dagli agenti; ReadingQueries.cs = query comuni "libri letti nell'anno" e challenge, usate da BookTools e StatsEndpoints); in futuro Google Calendar, client Anthropic
+│
+├── LifeOS.Api.Tests/          ← TEST AUTOMATICI (xUnit) del backend; riferimento a LifeOS.Api, non finisce nell'app
+│   └── BookMatchingTests.cs   ← 6 test delle regole di abbinamento dei libri della sfida (BookMatching)
 │
 └── LifeOS.Web/                ← FRONTEND (Blazor WebAssembly, ancora template di default)
     ├── Program.cs             ← avvio dell'app nel browser, registra HttpClient
@@ -222,7 +226,9 @@ gh pr create --fill              # apre la pull request verso main (la CI parte 
 # dopo review e merge su GitHub:
 git switch main; git pull; git branch -d tipo/descrizione
 ```
-**CI (GitHub Actions):** dopo ogni `git push` su `main` GitHub esegue `.github/workflows/ci.yml` su una macchina pulita: `dotnet restore` + `dotnet build` (Release) e `docker compose build` (con una `ANTHROPIC_API_KEY` finta: serve solo perché `docker-compose.yml` la esige). Risultato nella scheda **Actions** del repository o con `gh run list`. Si può avviare a mano (`workflow_dispatch`).
+**CI (GitHub Actions):** dopo ogni `git push` su `main` GitHub esegue `.github/workflows/ci.yml` su una macchina pulita: `dotnet restore` + `dotnet build` (Release), `dotnet test` (i test di `LifeOS.Api.Tests`, `--no-build`) e `docker compose build` (con una `ANTHROPIC_API_KEY` finta: serve solo perché `docker-compose.yml` la esige). Risultato nella scheda **Actions** del repository o con `gh run list`. Si può avviare a mano (`workflow_dispatch`). Parte anche su ogni pull request verso `main`: prima del merge controllare che sia verde.
+
+Test in locale: `dotnet test` (tutti) o `dotnet test LifeOS.Api.Tests` (solo il progetto di test).
 
 La GitHub CLI è in `C:\Program Files\GitHub CLI\gh.exe` (login già fatto come `Slokovich`).
 
@@ -340,6 +346,14 @@ LifeOS.Api ──► Orchestratore ──► Agenti (Sport, Cibo, Libri, Sociale
 - Lunghezze massime, indici e relazioni si configurano in `OnModelCreating`, non con attributi sui modelli.
 - Ogni modifica ai modelli richiede una migrazione con un nome descrittivo (es. `AddWorkoutTable`).
 
+**Test (progetto `LifeOS.Api.Tests`)**
+- Un file di test per classe: `<Classe>Tests.cs` (es. `BookMatchingTests.cs`).
+- Nome del test `Situazione_RisultatoAtteso`, in italiano (es. `StessoTitoloAutoreDiverso_NonCoincide`): se fallisce, il nome dice quale regola si è rotta.
+- Schema **Prepara → Esegui → Verifica** (Arrange/Act/Assert), un solo comportamento per test.
+- **La risposta attesa viene dalle regole** (questo file, le decisioni dell'utente), **non** da ciò che il codice fa oggi: un test copiato dall'output del codice fotografa anche i suoi bug. Vale soprattutto per i test scritti da un'IA: rivederli controllando l'`Assert`, non solo che passino.
+- Test unitari senza database né rete: i dati si creano in memoria (es. `new Book { Title = ..., Author = ... }`).
+- Prova del nove per un test nuovo: cambiare apposta un dato e verificare che fallisca.
+
 **Versioni pacchetti**: sempre una versione esatta (es. `9.0.22`), mai jolly come `9.*`, così la compilazione è ripetibile.
 
 ---
@@ -394,7 +408,7 @@ LifeOS.Api ──► Orchestratore ──► Agenti (Sport, Cibo, Libri, Sociale
 | 9 | **Modelli mancanti** per alcune funzioni: allenamenti pianificati, sedute dallo psicologo (oggi previste solo da calendario). (Le challenge di lettura ci sono dal 2026-11-03: `Challenge` e sottoclassi.) | Gli agenti Sport e Sociale non hanno dove salvare questi dati. | Valutare `Workout` ed eventuale `TherapySession`. |
 | 10 | **Integrazione Google Calendar assente**. | Agenti Sport, Cibo e Sociale non possono leggere gli impegni. | Pacchetto `Google.Apis.Calendar.v3` + OAuth, servizio in `Services/`. |
 | 11 | **Dati sensibili** (ciclo mestruale, salute, terapia) inviati all'API Anthropic. | Questione di privacy. | Inviare all'IA solo i dati minimi necessari (es. "fase del ciclo: follicolare" invece dello storico completo). Non esporre l'API su internet senza autenticazione. |
-| 12 | **Nessun test automatico**. | Le regressioni si scoprono solo a mano. | Aggiungere un progetto `LifeOS.Api.Tests` (xUnit) quando c'è logica da testare. |
+| 12 | **Test automatici solo per `BookMatching`** (dal 2026-11-29 esiste `LifeOS.Api.Tests`, 6 test, eseguiti dalla CI). | Il resto della logica (challenge, `ReadingQueries`, import CSV, `PendingActionService`) si verifica ancora a mano. | Aggiungere test, in particolare prima del refactoring #29: `CountChallenge`/`AlphabetChallenge`/`CompetitiveChallenge.Evaluate`, `GoodreadsImportService`, regole di `FindReadingToUpdate`. |
 | 20 | **Cognome degli autori impreciso finché non si reimporta il CSV**: `Books.AuthorLastFirst` è vuoto per i libri già importati, quindi la challenge alfabeto usa l'ultima parola dell'autore (saltando Jr./Sr./II…). | Cognomi composti sbagliati, es. Carlos Ruiz Zafón → Z invece di R. | Reimportare il CSV di Goodreads da `/books`: l'import ora legge "Author l-f". |
 | 21 | **Riconoscimento dei libri della sfida per titolo**: un libro della lista "conta" solo se il titolo letto coincide (ignorando maiuscole, accenti, punteggiatura e sottotitolo). | Se tu o Fra leggete un'edizione con titolo diverso (es. tradotto: "Il nome della rosa" vs "The Name of the Rose") il libro non viene contato. | Aggiungere alla lista il titolo come compare su Goodreads; in futuro collegare gli elementi della lista a un ISBN o a più titoli alternativi. Caso noto nella sfida 2026: "Asimov (Fondazione / Destinazione cervello)" non coincide con nessun titolo reale. |
 | 22 | **Mancano rimozione e modifica** di libri della lista, di letture di Fra e di challenge. | Un errore confermato per sbaglio si corregge solo a mano nel DB. | Aggiungere proposte `Remove...`/`Update...` con lo stesso meccanismo di conferma. |
@@ -474,6 +488,7 @@ LifeOS.Api ──► Orchestratore ──► Agenti (Sport, Cibo, Libri, Sociale
 | 2026-11-04 | `ChallengeListItem.Points` da `int` a `decimal` (0,5–100: i punteggi reali sono 1,5, 6,5…) e `Author` facoltativo (la lista reale ha solo titoli: si confronta per titolo). Migrazione `DecimalChallengePoints` applicata (tabella vuota, nessun dato perso). Caricata con uno script (su richiesta dell'utente, non dall'agente) la **Sfida 2026 contro Fra**: 56 libri, 260 punti totali; 3 libri senza punteggio esclusi. Verifica: il codice riconosce da solo i 7 libri dell'utente (26 punti, come nel suo foglio) più Ben-Hur (letto il 2026-01-29, da chiarire). Letture di Fra ancora da inserire (servono le date). Build: 0 errori, 0 avvisi. |
 | 2026-11-06 | Docker: `LifeOS.Api/Dockerfile`, `LifeOS.Web/Dockerfile` + `nginx.conf`, `docker-compose.yml` (porte 5219/5222, volume `data/`), `.dockerignore`, `.env.example`; `data/` nel `.gitignore`; in `Program.cs` migrazioni all'avvio con `Database:MigrateOnStartup`. Copiato il DB in `data/`. Verificato che la chiave Anthropic non è mai stata committata. Aperti #27, #28. Build: 0 errori, 0 avvisi. **Docker non ancora provato.** |
 | 2026-11-11 | Decisione dell'utente: separare il catalogo dei libri dalle letture (`Books` + `People` + `Readings`), contro la soluzione attuale a due tabelle (`Book`/`ReaderBook` + `IReadingRecord`). Annotata in §8 e §9 #29. **Solo documentazione: nessuna modifica al codice.** |
+| 2026-11-29 | Primi test automatici (PR #3): progetto `LifeOS.Api.Tests` (xUnit, .NET 9) nella soluzione, `BookMatchingTests.cs` con 6 test (titolo identico, maiuscole, accenti, aggiunte di Goodreads tra parentesi, Ben-Hur di altro autore, "un libro qualsiasi di Asimov"); step `dotnet test` nella CI (Passed: 6). Convenzioni dei test in §7; aggiornato #12. Build: 0 errori. |
 | 2026-11-29 | Prima pull request (#1): action della CI a `@v5`, risolto #30. Introdotto in §5 il lavoro con branch + PR. |
 | 2026-11-28 | Workflow CI `.github/workflows/ci.yml` (scritto insieme all'utente): restore + build .NET e `docker compose build` a ogni push/PR su `main`. Primo run riuscito (1m20s). Ripristinato `.env.example`. Aggiornato #28, aperto #30. |
 | 2026-11-05 | Corretto #26: in `/books` il modulo ha pagine e data di fine (`BookItem` con `Pages`, `DateRead`, `DateAdded`), la tabella mostra "Finito il"; controlli in `POST /api/books`. Build: 0 errori, 0 avvisi. |
