@@ -18,16 +18,16 @@ permissions:
 jobs:
   build:
     name: Build .NET
-    runs-on: ubuntu-latest # macchina Linux fornita gratis da GitHub (ogni job ha ilsuo server)
+    runs-on: ubuntu-latest # macchina Linux fornita gratis da GitHub (ogni job ha il suo server)
 
     steps:
       # 1. Scarica il codice del repository
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v5
 
       # 2. Installa lo stesso SDK .NET usato in locale (9.0.x, vedi CLAUDE.md §2)
       - name: Installa .NET 9
-        uses: actions/setup-dotnet@v4
+        uses: actions/setup-dotnet@v5
         with:
           dotnet-version: 9.0.x
 
