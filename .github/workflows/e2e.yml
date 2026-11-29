@@ -1,0 +1,64 @@
+# Test end-to-end: avvia LifeOS in Docker (database usa e getta, docker-compose.e2e.yml)
+# e un browser vero (Playwright) prova le pagine come farebbe una persona.
+name: E2E
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  e2e:
+    name: Test end-to-end
+    runs-on: ubuntu-latest
+
+    steps:
+      # 1. Scarica il codice
+      - name: Checkout
+        uses: actions/checkout@v5
+
+      # 2. .NET per compilare ed eseguire i test
+      - name: Installa .NET 9
+        uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: 9.0.x
+
+      # 3. Avvia API + frontend in Docker, con il database usa e getta
+      - name: Avvia LifeOS
+        run: docker compose -f docker-compose.yml -f docker-compose.e2e.yml -p lifeos-e2e up -d --build
+        env:
+          ANTHROPIC_API_KEY: finta-solo-per-i-test # i test non usano la chat
+
+      # 4. Aspetta che frontend e API rispondano (al massimo 60 secondi)
+      - name: Aspetta che LifeOS sia pronto
+        run: |
+          for i in $(seq 1 30); do
+            curl -sf http://localhost:5222 > /dev/null && curl -sf http://localhost:5219/api/books > /dev/null && exit 0
+            sleep 2
+          done
+          echo "LifeOS non risponde"; exit 1
+
+      # 5. Compila i test e scarica Chromium (con le librerie di sistema che gli servono)
+      - name: Prepara Playwright
+        run: |
+          dotnet build LifeOS.E2E.Tests
+          pwsh LifeOS.E2E.Tests/bin/Debug/net9.0/playwright.ps1 install --with-deps chromium
+
+      # 6. Esegue i test end-to-end
+      - name: Test E2E
+        run: dotnet test LifeOS.E2E.Tests --no-build
+
+      # 7. Se qualcosa è andato storto, mostra i log dei container (per capire perché)
+      - name: Log dei container
+        if: failure()
+        run: docker compose -p lifeos-e2e logs
+
+      # 8. Spegne tutto e cancella il database usa e getta, anche se i test sono falliti
+      - name: Spegni LifeOS
+        if: always()
+        run: docker compose -p lifeos-e2e down -v

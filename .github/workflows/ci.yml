@@ -44,9 +44,9 @@ jobs:
       - name: Build
         run: dotnet build LifeOS.sln --configuration Release --no-restore
 
-      # 5. Esegue i test automatici (già compilati in #4)
+      # 5. Esegue i test automatici (già compilati in #4), ma solo quelli unitari (gli e2e girano in e2e.yml)
       - name: Test
-        run: dotnet test LifeOS.sln --no-build --configuration Release
+        run: dotnet test LifeOS.Api.Tests --no-build --configuration Release
 
       # 6. Compila le immagini Docker (saltato quando lo chiama release.yml)
       - name: Build immagini Docker
