@@ -9,6 +9,7 @@ on:
 jobs:
   review:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     permissions:
       contents: read        # leggere il codice
       pull-requests: write  # scrivere commenti sulla PR

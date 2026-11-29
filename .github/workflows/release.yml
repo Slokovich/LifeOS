@@ -19,6 +19,8 @@ jobs:
   publish:
     needs: ci
     runs-on: ubuntu-latest
+    timeout-minutes: 15   # se qualcosa si blocca, il job si ferma invece di restare acceso fino a 6 ore
+
     steps:
       # 1. scarica il codice del repository
       - name: Checkout

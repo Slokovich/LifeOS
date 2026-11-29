@@ -1,0 +1,10 @@
+# Modifiche a docker-compose.yml SOLO per i test end-to-end:
+# il database sta in un volume Docker usa e getta, non in data/ (i dati veri).
+services:
+  api:
+    volumes: !override
+      - e2e-data:/data   # volume temporaneo, cancellato con "down -v"
+
+volumes:
+  e2e-data:
+  

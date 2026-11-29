@@ -24,6 +24,7 @@ jobs:
   build:
     name: Build .NET
     runs-on: ubuntu-latest # macchina Linux fornita gratis da GitHub (ogni job ha il suo server)
+    timeout-minutes: 15   # se qualcosa si blocca, il job si ferma invece di restare acceso fino a 6 ore
 
     steps:
       # 1. Scarica il codice del repository
@@ -44,9 +45,9 @@ jobs:
       - name: Build
         run: dotnet build LifeOS.sln --configuration Release --no-restore
 
-      # 5. Esegue i test automatici (già compilati in #4)
+      # 5. Esegue i test automatici (già compilati in #4), ma solo quelli unitari (gli e2e girano in e2e.yml)
       - name: Test
-        run: dotnet test LifeOS.sln --no-build --configuration Release
+        run: dotnet test LifeOS.Api.Tests --no-build --configuration Release
 
       # 6. Compila le immagini Docker (saltato quando lo chiama release.yml)
       - name: Build immagini Docker

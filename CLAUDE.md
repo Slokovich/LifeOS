@@ -3,7 +3,7 @@
 > **A cosa serve questo file.** È il punto di partenza per chiunque lavori su LifeOS: persone (anche non esperte di programmazione) e assistenti IA (Claude Code, Copilot, ecc.). Spiega cos'è il progetto, com'è organizzato, come avviarlo, quali scelte sono state fatte e quali problemi sono noti.
 > Claude Code lo legge automaticamente all'inizio di ogni sessione, quindi tutto ciò che è scritto qui diventa "contesto" per l'IA.
 
-**Ultimo aggiornamento:** 2026-11-29 (pubblicazione delle immagini Docker su GHCR a ogni tag di versione, §5 e §8)
+**Ultimo aggiornamento:** 2026-11-29 (test end-to-end con Playwright e Docker, §5 e §7; risolti #25 e #28)
 **Repository GitHub (pubblico):** https://github.com/Slokovich/LifeOS — branch principale `main`
 
 ---
@@ -75,6 +75,7 @@ LifeOS è un'**app personale** che aiuta a organizzare la vita quotidiana (sport
 | Documentazione API | OpenAPI | 9.0.22 | disponibile su `/openapi/v1.json` in Development |
 | UI | Bootstrap | (incluso in `wwwroot/lib`) | template di default |
 | Test | xUnit | `xunit` 2.9.2, `xunit.runner.visualstudio` 2.8.2, `Microsoft.NET.Test.Sdk` 17.12.0, `coverlet.collector` 6.0.2 | progetto `LifeOS.Api.Tests` (modello `dotnet new xunit`); si lanciano con `dotnet test` |
+| Test end-to-end | Playwright per .NET | `Microsoft.Playwright` 1.65.1 (browser Chromium scaricato a parte) | progetto `LifeOS.E2E.Tests`: pilota un browser vero contro l'app avviata in Docker |
 | Container | Docker + Docker Compose | immagini `mcr.microsoft.com/dotnet/sdk:9.0`, `aspnet:9.0`, `nginx:1.27-alpine` | facoltativo: alternativa a `dotnet run` (vedi §5) |
 
 > **Regola:** i pacchetti `Microsoft.EntityFrameworkCore.*` e `Microsoft.AspNetCore.*` devono restare sulla **stessa versione 9.0.x**. Non aggiornarli alla 10.x senza prima portare tutto il progetto a .NET 10.
@@ -90,10 +91,12 @@ LifeOS/
 ├── CLAUDE.md                  ← questo file
 ├── LifeOS.sln                 ← "soluzione": raggruppa i due progetti (aprila con Visual Studio)
 ├── docker-compose.yml         ← avvia API + frontend in Docker con un comando (§5)
+├── docker-compose.e2e.yml     ← solo per i test e2e: sostituisce data/ con un volume usa e getta (§5)
 ├── .dockerignore              ← file da non copiare nelle immagini (bin, obj, db, segreti)
 ├── .env.example               ← modello del file .env (il .env vero, con la chiave, NON va su git)
 ├── .github/workflows/ci.yml   ← CI su GitHub Actions: a ogni push/PR su main compila .NET, esegue i test e costruisce le immagini Docker (§5)
 ├── .github/workflows/release.yml ← CD: a ogni tag v* costruisce e pubblica le immagini Docker su GHCR (§5)
+├── .github/workflows/e2e.yml  ← test end-to-end a ogni push/PR su main: Docker + Playwright (§5)
 ├── .github/workflows/claude-review.yml ← code review di Claude su ogni PR (commenti sulla PR, nessuna modifica al codice) (§5)
 ├── data/                      ← database usato da Docker (volume; escluso da git)
 │
@@ -114,6 +117,9 @@ LifeOS/
 │
 ├── LifeOS.Api.Tests/          ← TEST AUTOMATICI (xUnit) del backend; riferimento a LifeOS.Api, non finisce nell'app
 │   └── BookMatchingTests.cs   ← 6 test delle regole di abbinamento dei libri della sfida (BookMatching)
+│
+├── LifeOS.E2E.Tests/          ← TEST END-TO-END (xUnit + Playwright): nessun riferimento all'API, usa il browser
+│   └── BooksPageTests.cs      ← aggiunta di un libro da /books; caricamento di /stats
 │
 └── LifeOS.Web/                ← FRONTEND (Blazor WebAssembly, ancora template di default)
     ├── Program.cs             ← avvio dell'app nel browser, registra HttpClient
@@ -228,7 +234,7 @@ gh pr create --fill              # apre la pull request verso main (la CI parte 
 # dopo review e merge su GitHub:
 git switch main; git pull; git branch -d tipo/descrizione
 ```
-**CI (GitHub Actions):** dopo ogni `git push` su `main` GitHub esegue `.github/workflows/ci.yml` su una macchina pulita: `dotnet restore` + `dotnet build` (Release), `dotnet test` (i test di `LifeOS.Api.Tests`, `--no-build`) e `docker compose build` (con una `ANTHROPIC_API_KEY` finta: serve solo perché `docker-compose.yml` la esige). Risultato nella scheda **Actions** del repository o con `gh run list`. Si può avviare a mano (`workflow_dispatch`). Parte anche su ogni pull request verso `main`: prima del merge controllare che sia verde.
+**CI (GitHub Actions):** dopo ogni `git push` su `main` GitHub esegue `.github/workflows/ci.yml` su una macchina pulita: `dotnet restore` + `dotnet build` (Release), `dotnet test LifeOS.Api.Tests` (solo i test unitari, `--no-build`: gli e2e hanno bisogno dell'app accesa e girano in `e2e.yml`) e `docker compose build` (con una `ANTHROPIC_API_KEY` finta: serve solo perché `docker-compose.yml` la esige). Risultato nella scheda **Actions** del repository o con `gh run list`. Si può avviare a mano (`workflow_dispatch`). Parte anche su ogni pull request verso `main`: prima del merge controllare che sia verde.
 
 **Code review di Claude:** `.github/workflows/claude-review.yml` (action `anthropics/claude-code-action@v1`) parte quando si apre una PR e a ogni nuovo push sulla PR: Claude legge le modifiche e lascia commenti in italiano seguendo questo file. Può **solo** leggere la PR e commentare (`--allowedTools`). Modello `claude-haiku-5-5` (`--model` in `claude_args`), lo stesso dell'app e più economico; senza `--model` l'action usa Opus (visto nel log della PR #5). **Il secret va impostato senza caratteri in più** (vedi #31): il modo più sicuro è `gh secret set ANTHROPIC_API_KEY` e incollare la chiave quando lo chiede. Servono la **Claude GitHub App** installata sul repository e il secret `ANTHROPIC_API_KEY` (Settings → Secrets and variables → Actions; creato il 2026-11-29). Costo: qualche centesimo a PR sulla stessa chiave dell'app (vedi #16 per la scadenza: rinnovarla anche nel secret). I commenti vanno valutati, non applicati a occhi chiusi. Nota: sulla PR che **modifica** il workflow la review fallisce, perché l'action esige che il file sia identico a quello su `main`.
 
@@ -239,7 +245,19 @@ git push origin v0.1.0    # manda il tag su GitHub: parte release.yml
 ```
 Le immagini compaiono nella sezione **Packages** del profilo GitHub. **Dopo il primo rilascio** controllare la visibilità di `lifeos-api` e `lifeos-web` (Package settings → Danger Zone → Change visibility): i pacchetti creati con `GITHUB_TOKEN` possono nascere privati, e allora `docker pull` da un altro PC richiede `docker login ghcr.io`. Possono essere pubblici: non contengono dati né segreti. Idee future dalla review: un *smoke test* (avviare il container e controllare che risponda) prima di pubblicare (vedi #28), e `latest` solo per le versioni definitive (non per `-rc`). Numeri di versione nella forma `vMAGGIORE.MINORE.CORREZIONE` (versionamento semantico).
 
-Test in locale: `dotnet test` (tutti) o `dotnet test LifeOS.Api.Tests` (solo il progetto di test).
+**Test end-to-end (`LifeOS.E2E.Tests`, workflow `e2e.yml`):** un browser Chromium senza finestra (Playwright) apre l'app avviata in Docker e fa ciò che farebbe una persona. Il database è un **volume usa e getta** (`docker-compose.e2e.yml` sostituisce `./data:/data` con `!override`, che richiede Docker Compose 2.24.4 o successivo), quindi i test non toccano mai i dati veri. Niente chat nei test (costerebbe token e le risposte non sono ripetibili). In locale, con Docker Desktop acceso:
+```bash
+docker compose down                     # spegne il LifeOS normale: usa le stesse porte (5219/5222)
+docker compose -f docker-compose.yml -f docker-compose.e2e.yml -p lifeos-e2e up -d --build
+dotnet build LifeOS.E2E.Tests
+powershell -File LifeOS.E2E.Tests/bin/Debug/net9.0/playwright.ps1 install chromium   # solo la prima volta
+dotnet test LifeOS.E2E.Tests
+docker compose -p lifeos-e2e down -v    # spegne e cancella il database di prova
+docker compose up -d                    # riaccende il LifeOS normale
+```
+**Attenzione:** non tenere acceso il LifeOS normale durante gli e2e. Il frontend ha l'indirizzo dell'API fisso (`localhost:5219`, #32): con le porte cambiate, il frontend di prova scriverebbe nell'API vera. Per vedere il browser mentre il test gira: `LaunchAsync(new() { Headless = false, SlowMo = 500 })` (riga commentata nei test; non in CI).
+
+Test unitari in locale: `dotnet test LifeOS.Api.Tests`. **Non** `dotnet test` dalla radice: lancerebbe anche `LifeOS.E2E.Tests`, che senza l'ambiente e2e acceso fallisce (vedi sopra).
 
 La GitHub CLI è in `C:\Program Files\GitHub CLI\gh.exe` (login già fatto come `Slokovich`).
 
@@ -363,7 +381,12 @@ LifeOS.Api ──► Orchestratore ──► Agenti (Sport, Cibo, Libri, Sociale
 - Schema **Prepara → Esegui → Verifica** (Arrange/Act/Assert), un solo comportamento per test.
 - **La risposta attesa viene dalle regole** (questo file, le decisioni dell'utente), **non** da ciò che il codice fa oggi: un test copiato dall'output del codice fotografa anche i suoi bug. Vale soprattutto per i test scritti da un'IA: rivederli controllando l'`Assert`, non solo che passino.
 - Test unitari senza database né rete: i dati si creano in memoria (es. `new Book { Title = ..., Author = ... }`).
+- **Test end-to-end:** cercare gli elementi come li vede l'utente (`GetByPlaceholder`, `GetByRole` con il testo del pulsante o del titolo, presi dai file `.razor`), non con classi CSS; verificare con `Expect(...)`, che aspetta fino a 5 secondi (Blazor disegna con un piccolo ritardo); dati unici a ogni esecuzione (es. `Guid` nel titolo).
 - Prova del nove per un test nuovo: cambiare apposta un dato e verificare che fallisca.
+
+**Workflow GitHub Actions**
+- Ogni job ha `timeout-minutes` (oggi 15, in tutti e quattro i workflow): senza, un job bloccato resta acceso fino a 6 ore. Un job che richiama un workflow riutilizzabile (`uses:`) non lo accetta: eredita quello del workflow chiamato.
+- Commenti numerati sugli step (`# 1. ...`), come nel codice.
 
 **Versioni pacchetti**: sempre una versione esatta (es. `9.0.22`), mai jolly come `9.*`, così la compilazione è ripetibile.
 
@@ -426,17 +449,18 @@ LifeOS.Api ──► Orchestratore ──► Agenti (Sport, Cibo, Libri, Sociale
 | 21 | **Riconoscimento dei libri della sfida per titolo**: un libro della lista "conta" solo se il titolo letto coincide (ignorando maiuscole, accenti, punteggiatura e sottotitolo). | Se tu o Fra leggete un'edizione con titolo diverso (es. tradotto: "Il nome della rosa" vs "The Name of the Rose") il libro non viene contato. | Aggiungere alla lista il titolo come compare su Goodreads; in futuro collegare gli elementi della lista a un ISBN o a più titoli alternativi. Caso noto nella sfida 2026: "Asimov (Fondazione / Destinazione cervello)" non coincide con nessun titolo reale. |
 | 22 | **Mancano rimozione e modifica** di libri della lista, di letture di Fra e di challenge. | Un errore confermato per sbaglio si corregge solo a mano nel DB. | Aggiungere proposte `Remove...`/`Update...` con lo stesso meccanismo di conferma. |
 | 24 | **Generi e temi dedotti dall'IA; traslitterazioni diverse dello stesso autore** (spazi doppi, maiuscole e accenti sono già normalizzati con `BookMatching.AuthorKey`, ma "Dostoevskij"/"Dostoevsky" restano due autori). | L'IA può generalizzare troppo (es. "ti piace Calvino" con voti da 2,25 a 5). | Metadati con generi (fase 3). |
-| 25 | **Pagina `/stats` non ancora vista nel browser**: compilata e con dati verificati via API, ma lo screenshot automatico non funziona con Blazor WebAssembly. | Possibili difetti di impaginazione non visti. | Aprirla a mano e correggere. |
 | 27 | **Due database separati**: `dotnet run` usa `LifeOS.Api/lifeos.db`, Docker usa `data/lifeos.db` (copia del 2026-11-06). | Ciò che aggiungi in un modo non si vede nell'altro. | Usare un solo modo per i dati veri (consigliato: Docker), oppure ricopiare il file a server spenti. In futuro: puntare anche `dotnet run` a `data/`. |
-| 28 | **Docker avviato mai provato**: dal 2026-11-28 la CI verifica che le immagini **si costruiscano**, ma i container non sono mai stati avviati. | Possibili errori all'avvio o di permessi sul volume `data/`. | Installare Docker Desktop, `docker compose up --build -d`, controllare `/books`, `/chat`, `/stats`. |
 | 29 | **Libro e lettura mescolati nel modello**: `Book` (tuoi) e `ReaderBook` (di Fra) contengono sia i dati del libro sia quelli della lettura; lo stesso libro letto da due persone è salvato due volte, e serve `IReadingRecord` per non duplicare i calcoli. | Codice duplicato, riletture e una terza persona scomode, refactoring più costoso a ogni nuova funzione. | Refactoring deciso il 2026-11-11 (§8): `Books` catalogo + `People` + `Readings`. Passi: piano dettagliato → migrazione scritta a mano che unisce i ~620 libri tuoi e i 187 di Fra (doppioni per `GoodreadsId` o titolo + autore) → riscrittura di import, `PendingActionService`, `ReadingQueries`, strumenti dell'agente, challenge, statistiche, `/books` → verifica che i numeri restino identici (tu 43 / Fra 44 nel 2026, sfida 26–39, obiettivo 60). |
 | 32 | **Immagine Web con l'indirizzo dell'API fisso**: `LifeOS.Web/wwwroot/appsettings.json` ha `ApiBaseUrl` = `http://localhost:5219`, e finisce così nell'immagine pubblicata su GHCR (segnalato dalla review di Claude, 2026-11-29). | L'immagine funziona solo con l'API sullo stesso PC (come con `docker compose`); su un altro server non si può puntarla a un'API diversa senza ricostruirla. | Prima di un deploy (es. Render): generare `appsettings.json` all'avvio del container da una variabile d'ambiente (script in nginx), e aggiornare l'elenco CORS dell'API. |
+| 25 | **Impaginazione di `/stats` con dati veri non ancora vista**: la pagina si carica (vista dall'utente il 2026-11-29 con il database vuoto, e test e2e `PaginaStatistiche_SiCarica`), ma riquadri e grafici pieni non sono stati controllati. | Possibili difetti di impaginazione con molti libri. | Aprire `/stats` con il LifeOS normale (dati veri) e correggere. |
+| 33 | **Avvio del browser ripetuto in ogni test e2e** (`BooksPageTests.cs`): Playwright, browser e scheda si creano in ogni test (segnalato dalla review, 2026-11-29). | Con più test: righe copiate, e per il debug (`Headless = false`) bisogna cambiarle tutte. | PR `refactor/...`: la classe implementa `IAsyncLifetime` (`InitializeAsync` apre, `DisposeAsync` chiude) e i test usano un campo `page`. |
 | 13 | **Frontend non personalizzato**: titolo "LifeOS.Web", `lang="en"`, testi in inglese. | Aspetto da template. | Aggiornare `index.html` (`lang="it"`, titolo "LifeOS") e i testi. |
 
 ### Risolti
 
 | # | Problema | Soluzione | Data |
 |---|---|---|---|
+| 28 | Docker non era mai stato avviato davvero (la CI costruiva solo le immagini) | Avviato il 2026-11-29 con `docker-compose.e2e.yml`: i container partono, le migrazioni creano il database vuoto, `/books` e `/stats` rispondono. Ora lo verifica a ogni PR il workflow `e2e.yml`. Il LifeOS normale (`docker compose up -d`) era già stato avviato in passato e si riaccende da solo con Docker Desktop (`restart: unless-stopped`) | 2026-11-29 |
 | 31 | La code review di Claude falliva in meno di un secondo, a costo zero (`is_error: true`), con Opus e con Haiku; la chiave sul PC era valida e con credito | Il valore del secret `ANTHROPIC_API_KEY` su GitHub era sbagliato: era stato impostato con una catena `dotnet user-secrets list \| grep \| sed \| gh secret set`, che su Windows lascia un `\r` finale (e in PowerShell `grep`/`sed` non esistono). Reimpostato con `gh secret set ANTHROPIC_API_KEY` incollando la chiave. Lezione: l'output dell'action è nascosto, quindi si verifica la chiave a parte (chiamata di prova all'API) prima di dare la colpa ad altro | 2026-11-29 |
 | 30 | Avviso nella CI: `actions/checkout@v4` e `actions/setup-dotnet@v4` usano Node.js 20, deprecato | Passate a `@v5` (Node.js 24) in `ci.yml` con la PR #1; nel run successivo l'avviso non compare più | 2026-11-29 |
 | 26 | Un libro aggiunto come "Letto" da `/books` non compariva in `/stats`: il modulo non aveva la data di fine, e senza `DateRead` un tuo libro non conta per nessun anno | Il modulo ha i campi pagine e "finito il" (proposta: oggi, solo se lo stato è Letto); la tabella mostra la data; `POST /api/books` mette `DateAdded` = oggi se manca e rifiuta date future e pagine ≤ 0. Il libro già inserito ("La stanza dei gatti") resta senza data finché non la si aggiunge | 2026-11-05 |
@@ -503,6 +527,7 @@ LifeOS.Api ──► Orchestratore ──► Agenti (Sport, Cibo, Libri, Sociale
 | 2026-11-04 | `ChallengeListItem.Points` da `int` a `decimal` (0,5–100: i punteggi reali sono 1,5, 6,5…) e `Author` facoltativo (la lista reale ha solo titoli: si confronta per titolo). Migrazione `DecimalChallengePoints` applicata (tabella vuota, nessun dato perso). Caricata con uno script (su richiesta dell'utente, non dall'agente) la **Sfida 2026 contro Fra**: 56 libri, 260 punti totali; 3 libri senza punteggio esclusi. Verifica: il codice riconosce da solo i 7 libri dell'utente (26 punti, come nel suo foglio) più Ben-Hur (letto il 2026-01-29, da chiarire). Letture di Fra ancora da inserire (servono le date). Build: 0 errori, 0 avvisi. |
 | 2026-11-06 | Docker: `LifeOS.Api/Dockerfile`, `LifeOS.Web/Dockerfile` + `nginx.conf`, `docker-compose.yml` (porte 5219/5222, volume `data/`), `.dockerignore`, `.env.example`; `data/` nel `.gitignore`; in `Program.cs` migrazioni all'avvio con `Database:MigrateOnStartup`. Copiato il DB in `data/`. Verificato che la chiave Anthropic non è mai stata committata. Aperti #27, #28. Build: 0 errori, 0 avvisi. **Docker non ancora provato.** |
 | 2026-11-11 | Decisione dell'utente: separare il catalogo dei libri dalle letture (`Books` + `People` + `Readings`), contro la soluzione attuale a due tabelle (`Book`/`ReaderBook` + `IReadingRecord`). Annotata in §8 e §9 #29. **Solo documentazione: nessuna modifica al codice.** |
+| 2026-11-29 | Test end-to-end: progetto `LifeOS.E2E.Tests` (xUnit + Playwright 1.65.1, scritti dall'utente) con 2 test (aggiunta di un libro, caricamento di `/stats`); `docker-compose.e2e.yml` con database usa e getta; workflow `e2e.yml`; in `ci.yml` i test unitari girano solo su `LifeOS.Api.Tests`. Aggiunto `timeout-minutes: 15` ai job di `ci.yml`, `e2e.yml` e `release.yml` (§7). Aperto #33. Risolto #28; #25 ridotto (resta l'impaginazione con dati veri). Visto in locale che con il LifeOS normale acceso il frontend di prova parla con l'API vera (#32). |
 | 2026-11-29 | CD: nuovo `.github/workflows/release.yml` (scritto dall'utente) che a ogni tag `v*` costruisce e pubblica su GHCR le immagini `lifeos-api` e `lifeos-web`. Decisione GHCR vs Docker Hub e rinvio del deploy in §8. Aperto #32 (dalla review di Claude). Su suggerimento della review la release richiama `ci.yml` (workflow riutilizzabile) e pubblica solo se build e test passano. |
 | 2026-11-29 | Eliminato l'endpoint di prova `GET /api/ping-ai` (`AiEndpoints.cs`, commento in `Program.cs`): serviva solo a provare la chiave, ora c'è l'agente. Aggiornato #15 (resta aperto per `/api/agents/books`). Build: 0 errori. |
 | 2026-11-29 | Review di Claude: aggiunto `--model claude-haiku-5-5` per i costi e corretto un refuso in `ci.yml` (PR #6; questa riga è entrata per errore nella PR #7, come ha notato la review). Risolto #31: la review falliva per il valore del secret, non per il modello. Prima review riuscita sulla PR #7. |

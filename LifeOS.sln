@@ -9,6 +9,8 @@ Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "LifeOS.Web", "LifeOS.Web\Li
 EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "LifeOS.Api.Tests", "LifeOS.Api.Tests\LifeOS.Api.Tests.csproj", "{AFBB4427-A680-4CA6-890D-1A2BB9FA67D0}"
 EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "LifeOS.E2E.Tests", "LifeOS.E2E.Tests\LifeOS.E2E.Tests.csproj", "{0895F1DA-DDAF-4C67-9306-C6B74ADD3506}"
+EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
 		Debug|Any CPU = Debug|Any CPU
@@ -55,6 +57,18 @@ Global
 		{AFBB4427-A680-4CA6-890D-1A2BB9FA67D0}.Release|x64.Build.0 = Release|Any CPU
 		{AFBB4427-A680-4CA6-890D-1A2BB9FA67D0}.Release|x86.ActiveCfg = Release|Any CPU
 		{AFBB4427-A680-4CA6-890D-1A2BB9FA67D0}.Release|x86.Build.0 = Release|Any CPU
+		{0895F1DA-DDAF-4C67-9306-C6B74ADD3506}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{0895F1DA-DDAF-4C67-9306-C6B74ADD3506}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{0895F1DA-DDAF-4C67-9306-C6B74ADD3506}.Debug|x64.ActiveCfg = Debug|Any CPU
+		{0895F1DA-DDAF-4C67-9306-C6B74ADD3506}.Debug|x64.Build.0 = Debug|Any CPU
+		{0895F1DA-DDAF-4C67-9306-C6B74ADD3506}.Debug|x86.ActiveCfg = Debug|Any CPU
+		{0895F1DA-DDAF-4C67-9306-C6B74ADD3506}.Debug|x86.Build.0 = Debug|Any CPU
+		{0895F1DA-DDAF-4C67-9306-C6B74ADD3506}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{0895F1DA-DDAF-4C67-9306-C6B74ADD3506}.Release|Any CPU.Build.0 = Release|Any CPU
+		{0895F1DA-DDAF-4C67-9306-C6B74ADD3506}.Release|x64.ActiveCfg = Release|Any CPU
+		{0895F1DA-DDAF-4C67-9306-C6B74ADD3506}.Release|x64.Build.0 = Release|Any CPU
+		{0895F1DA-DDAF-4C67-9306-C6B74ADD3506}.Release|x86.ActiveCfg = Release|Any CPU
+		{0895F1DA-DDAF-4C67-9306-C6B74ADD3506}.Release|x86.Build.0 = Release|Any CPU
 	EndGlobalSection
 	GlobalSection(SolutionProperties) = preSolution
 		HideSolutionNode = FALSE
