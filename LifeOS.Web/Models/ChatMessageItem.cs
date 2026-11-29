@@ -21,4 +21,10 @@ public class ChatMessageItem
     /// </summary>
     [JsonIgnore]
     public List<ProposalItem> Proposals { get; set; } = [];
+
+    /// <summary>
+    /// Quale agente ha scritto questa risposta (mostrato sopra il messaggio). Viene rimandato all'API con
+    /// la cronologia: così l'orchestratore sa quali risposte sono di un altro agente.
+    /// </summary>
+    public string? Agent { get; set; }
 }

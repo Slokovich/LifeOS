@@ -16,6 +16,9 @@ services:
       # In .NET i due trattini bassi "__" equivalgono ai ":" di appsettings.json.
       Anthropic__ApiKey: ${ANTHROPIC_API_KEY:?Manca ANTHROPIC_API_KEY nel file .env}
       ConnectionStrings__LifeOS: "Data Source=/data/lifeos.db"
+      # Fuso orario italiano: senza, il container usa UTC e tra mezzanotte e l'una (le due con l'ora legale)
+      # DateTime.Today è ancora "ieri", quindi una lettura o una sessione di "oggi" risulta nel futuro.
+      TZ: Europe/Rome
       # Crea o aggiorna le tabelle all'avvio (applica le migrazioni EF): serve su un PC nuovo.
       Database__MigrateOnStartup: "true"
     volumes:

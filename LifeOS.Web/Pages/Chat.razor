@@ -1,6 +1,7 @@
-@* Chat.razor — pagina "Chat": una conversazione con l'agente Libri.
+@* Chat.razor — pagina "Chat": una conversazione con gli agenti di LifeOS tramite l'orchestratore,
+   che sceglie a ogni domanda l'agente giusto (Libri o Apprendimento).
    Il browser tiene la cronologia dei messaggi e la rimanda all'API a ogni domanda
-   (POST /api/agents/books): così l'agente "ricorda" la conversazione senza che l'API salvi nulla.
+   (POST /api/agents/chat): così l'agente "ricorda" la conversazione senza che l'API salvi nulla.
    Il frontend parla solo con l'API, mai direttamente con l'IA (CLAUDE.md §6). *@
 
 @page "/chat"
@@ -10,14 +11,14 @@
 
 <PageTitle>Chat</PageTitle>
 
-<h1>Chat con l'agente Libri</h1>
+<h1>Chat con gli agenti di LifeOS</h1>
 
 @* ─── Conversazione ─── *@
 @if (messages.Count == 0)
 {
     <p class="text-muted">
         Scrivi una domanda, per esempio: <em>"Quanti libri ho letto nel 2025?"</em>
-        oppure <em>"Sono in pari con la reading challenge?"</em>
+        oppure <em>"Quante ore ho studiato questa settimana?"</em>: l'orchestratore la passa all'agente giusto.
     </p>
 }
 
@@ -34,6 +35,11 @@
             }
             else
             {
+                @* Quale agente ha risposto: lo ha scelto l'orchestratore. *@
+                @if (message.Agent is not null)
+                {
+                    <div class="small text-muted mb-1">Agente: @message.Agent</div>
+                }
                 @* La risposta dell'agente è Markdown (**grassetto**, elenchi...): la convertiamo in HTML. *@
                 @((MarkupString)RenderMarkdown(message.Text))
 
@@ -119,7 +125,7 @@
         try
         {
             // Mandiamo TUTTA la conversazione: è la "memoria" dell'agente.
-            var response = await Http.PostAsJsonAsync("api/agents/books", messages);
+            var response = await Http.PostAsJsonAsync("api/agents/chat", messages);
             if (!response.IsSuccessStatusCode)
             {
                 // Annulliamo l'invio: togliamo il messaggio e lo rimettiamo nel campo per riprovare.
@@ -134,7 +140,8 @@
             {
                 Role = "assistant",
                 Text = reply?.Answer ?? "(risposta vuota)",
-                Proposals = reply?.Proposals ?? []
+                Proposals = reply?.Proposals ?? [],
+                Agent = reply?.Agent
             });
         }
         catch (HttpRequestException)

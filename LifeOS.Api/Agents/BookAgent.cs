@@ -51,6 +51,9 @@ public class BookAgent(IChatClient chat, LifeOSDbContext db, PendingActionServic
             in una riga il perché, legato ai suoi gusti; generi e temi sono tue deduzioni.
             Se dice che ha abbandonato un libro, usa ProposeReading con abandoned = true.
             Se i dati non bastano per altre domande, dillo senza inventare.
+            Nella conversazione possono esserci risposte etichettate "[Risposta dell'agente ..., NON tua]": le ha
+            scritte un altro agente di LifeOS con i suoi strumenti. Non correggerle e non dire che sono tue.
+            Non dire mai di aver controllato o letto dei dati se in questo turno non hai chiamato lo strumento.
             Dopo aver usato gli strumenti scrivi SEMPRE la risposta finale per l'utente.
             """;
 

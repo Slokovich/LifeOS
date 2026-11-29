@@ -60,6 +60,11 @@ builder.Services.AddScoped<PendingActionService>();
 // Agente Libri (Agents/BookAgent.cs). "Scoped" come il database che usa: uno per richiesta.
 builder.Services.AddScoped<BookAgent>();
 
+// Agente Apprendimento (Agents/LearningAgent.cs, prototipo) e orchestratore (Agents/OrchestratorAgent.cs),
+// che sceglie a quale agente passare ogni domanda della chat.
+builder.Services.AddScoped<LearningAgent>();
+builder.Services.AddScoped<OrchestratorAgent>();
+
 // JSON: gli enum (es. ReadingStatus) viaggiano come parole ("Read") e non come numeri (2),
 // in entrambe le direzioni. È coerente con il database, dove sono salvati come testo (CLAUDE.md §8).
 builder.Services.ConfigureHttpJsonOptions(options =>
@@ -119,7 +124,7 @@ app.MapPendingEndpoints();
 // Statistiche di lettura per i grafici (sola lettura): /api/stats/books (Endpoints/StatsEndpoints.cs).
 app.MapStatsEndpoints();
 
-// Agenti IA: conversazione con l'agente Libri su /api/agents/books (Endpoints/AiEndpoints.cs).
+// Agenti IA: chat tramite l'orchestratore su /api/agents/chat, agente Libri diretto su /api/agents/books (Endpoints/AiEndpoints.cs).
 app.MapAiEndpoints();
 
 // ─── 4. AVVIO ───────────────────────────────────────────────────────────────────
