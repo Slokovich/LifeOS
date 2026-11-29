@@ -3,7 +3,7 @@
 > **A cosa serve questo file.** È il punto di partenza per chiunque lavori su LifeOS: persone (anche non esperte di programmazione) e assistenti IA (Claude Code, Copilot, ecc.). Spiega cos'è il progetto, com'è organizzato, come avviarlo, quali scelte sono state fatte e quali problemi sono noti.
 > Claude Code lo legge automaticamente all'inizio di ogni sessione, quindi tutto ciò che è scritto qui diventa "contesto" per l'IA.
 
-**Ultimo aggiornamento:** 2026-11-28 (workflow CI su GitHub Actions, §5 e §9 #28)
+**Ultimo aggiornamento:** 2026-11-29 (action della CI a v5, risolto #30; lavoro con branch e PR, §5)
 **Repository GitHub (pubblico):** https://github.com/Slokovich/LifeOS — branch principale `main`
 
 ---
@@ -211,11 +211,16 @@ docker compose down            # spegne tutto (i dati in data/ restano)
 Poi apri http://localhost:5222 (API su http://localhost:5219, stesse porte di `dotnet run`: non usare i due modi insieme). Dopo una modifica al codice rieseguire `docker compose up --build -d`. In Docker l'API gira in ambiente **Production** (niente OpenAPI, niente user-secrets: la chiave arriva da `.env` come variabile `Anthropic__ApiKey`) e applica da sola le migrazioni all'avvio (`Database__MigrateOnStartup`). Su un altro PC: `git clone`, creare il `.env`, `docker compose up --build -d` (il database parte vuoto se `data/` non c'è).
 
 ### Salvare le modifiche su GitHub
+Dal 2026-11-29 si lavora **con un branch e una pull request** per ogni modifica, non con push diretti su `main`:
 ```bash
+git switch -c tipo/descrizione   # nuovo branch e ci si sposta sopra (tipo: feature, fix, docs, ci, test, refactor)
 git status                       # cosa è cambiato rispetto all'ultimo salvataggio
 git add -A                       # prepara tutte le modifiche
 git commit -m "Descrizione breve" # crea un "punto di salvataggio" locale
-git push                         # lo carica su GitHub
+git push -u origin tipo/descrizione   # primo push del branch (poi basta git push)
+gh pr create --fill              # apre la pull request verso main (la CI parte da sola)
+# dopo review e merge su GitHub:
+git switch main; git pull; git branch -d tipo/descrizione
 ```
 **CI (GitHub Actions):** dopo ogni `git push` su `main` GitHub esegue `.github/workflows/ci.yml` su una macchina pulita: `dotnet restore` + `dotnet build` (Release) e `docker compose build` (con una `ANTHROPIC_API_KEY` finta: serve solo perché `docker-compose.yml` la esige). Risultato nella scheda **Actions** del repository o con `gh run list`. Si può avviare a mano (`workflow_dispatch`).
 
@@ -397,7 +402,6 @@ LifeOS.Api ──► Orchestratore ──► Agenti (Sport, Cibo, Libri, Sociale
 | 25 | **Pagina `/stats` non ancora vista nel browser**: compilata e con dati verificati via API, ma lo screenshot automatico non funziona con Blazor WebAssembly. | Possibili difetti di impaginazione non visti. | Aprirla a mano e correggere. |
 | 27 | **Due database separati**: `dotnet run` usa `LifeOS.Api/lifeos.db`, Docker usa `data/lifeos.db` (copia del 2026-11-06). | Ciò che aggiungi in un modo non si vede nell'altro. | Usare un solo modo per i dati veri (consigliato: Docker), oppure ricopiare il file a server spenti. In futuro: puntare anche `dotnet run` a `data/`. |
 | 28 | **Docker avviato mai provato**: dal 2026-11-28 la CI verifica che le immagini **si costruiscano**, ma i container non sono mai stati avviati. | Possibili errori all'avvio o di permessi sul volume `data/`. | Installare Docker Desktop, `docker compose up --build -d`, controllare `/books`, `/chat`, `/stats`. |
-| 30 | **Azioni della CI su Node.js 20 (deprecato)**: `actions/checkout@v4` e `actions/setup-dotnet@v4` generano un avviso. | Nessuno per ora; in futuro GitHub potrebbe smettere di supportarle. | Passare a `@v5` in `ci.yml`. |
 | 29 | **Libro e lettura mescolati nel modello**: `Book` (tuoi) e `ReaderBook` (di Fra) contengono sia i dati del libro sia quelli della lettura; lo stesso libro letto da due persone è salvato due volte, e serve `IReadingRecord` per non duplicare i calcoli. | Codice duplicato, riletture e una terza persona scomode, refactoring più costoso a ogni nuova funzione. | Refactoring deciso il 2026-11-11 (§8): `Books` catalogo + `People` + `Readings`. Passi: piano dettagliato → migrazione scritta a mano che unisce i ~620 libri tuoi e i 187 di Fra (doppioni per `GoodreadsId` o titolo + autore) → riscrittura di import, `PendingActionService`, `ReadingQueries`, strumenti dell'agente, challenge, statistiche, `/books` → verifica che i numeri restino identici (tu 43 / Fra 44 nel 2026, sfida 26–39, obiettivo 60). |
 | 13 | **Frontend non personalizzato**: titolo "LifeOS.Web", `lang="en"`, testi in inglese. | Aspetto da template. | Aggiornare `index.html` (`lang="it"`, titolo "LifeOS") e i testi. |
 
@@ -405,6 +409,7 @@ LifeOS.Api ──► Orchestratore ──► Agenti (Sport, Cibo, Libri, Sociale
 
 | # | Problema | Soluzione | Data |
 |---|---|---|---|
+| 30 | Avviso nella CI: `actions/checkout@v4` e `actions/setup-dotnet@v4` usano Node.js 20, deprecato | Passate a `@v5` (Node.js 24) in `ci.yml` con la PR #1; nel run successivo l'avviso non compare più | 2026-11-29 |
 | 26 | Un libro aggiunto come "Letto" da `/books` non compariva in `/stats`: il modulo non aveva la data di fine, e senza `DateRead` un tuo libro non conta per nessun anno | Il modulo ha i campi pagine e "finito il" (proposta: oggi, solo se lo stato è Letto); la tabella mostra la data; `POST /api/books` mette `DateAdded` = oggi se manca e rifiuta date future e pagine ≤ 0. Il libro già inserito ("La stanza dei gatti") resta senza data finché non la si aggiunge | 2026-11-05 |
 | 23 | Libri aggiunti dalla chat duplicati reimportando il CSV di Goodreads; il reimport cancellava stato/date registrati in chat | L'import collega i libri senza `GoodreadsId` alla riga corrispondente (`FindUnlinked`) e unisce i dati senza perderli (`MergeReading`). Provato con il CSV di Fra: 8 collegati, nessun doppione | 2026-11-04 |
 | 19 | Chat: errore 400 "Messaggi non validi" dopo risposte vuote (#18) o lunghe (>4000 caratteri) dell'agente: l'API rifiutava la cronologia rimandata dal browser | In `POST /api/agents/books` il limite di 4000 caratteri e il controllo "non vuoto" valgono solo per la nuova domanda; nella cronologia le risposte vuote si scartano e quelle lunghe si accorciano a 4000. Provato con cronologia contenente un messaggio vuoto e uno da 5000 caratteri | 2026-11-03 |
@@ -469,6 +474,7 @@ LifeOS.Api ──► Orchestratore ──► Agenti (Sport, Cibo, Libri, Sociale
 | 2026-11-04 | `ChallengeListItem.Points` da `int` a `decimal` (0,5–100: i punteggi reali sono 1,5, 6,5…) e `Author` facoltativo (la lista reale ha solo titoli: si confronta per titolo). Migrazione `DecimalChallengePoints` applicata (tabella vuota, nessun dato perso). Caricata con uno script (su richiesta dell'utente, non dall'agente) la **Sfida 2026 contro Fra**: 56 libri, 260 punti totali; 3 libri senza punteggio esclusi. Verifica: il codice riconosce da solo i 7 libri dell'utente (26 punti, come nel suo foglio) più Ben-Hur (letto il 2026-01-29, da chiarire). Letture di Fra ancora da inserire (servono le date). Build: 0 errori, 0 avvisi. |
 | 2026-11-06 | Docker: `LifeOS.Api/Dockerfile`, `LifeOS.Web/Dockerfile` + `nginx.conf`, `docker-compose.yml` (porte 5219/5222, volume `data/`), `.dockerignore`, `.env.example`; `data/` nel `.gitignore`; in `Program.cs` migrazioni all'avvio con `Database:MigrateOnStartup`. Copiato il DB in `data/`. Verificato che la chiave Anthropic non è mai stata committata. Aperti #27, #28. Build: 0 errori, 0 avvisi. **Docker non ancora provato.** |
 | 2026-11-11 | Decisione dell'utente: separare il catalogo dei libri dalle letture (`Books` + `People` + `Readings`), contro la soluzione attuale a due tabelle (`Book`/`ReaderBook` + `IReadingRecord`). Annotata in §8 e §9 #29. **Solo documentazione: nessuna modifica al codice.** |
+| 2026-11-29 | Prima pull request (#1): action della CI a `@v5`, risolto #30. Introdotto in §5 il lavoro con branch + PR. |
 | 2026-11-28 | Workflow CI `.github/workflows/ci.yml` (scritto insieme all'utente): restore + build .NET e `docker compose build` a ogni push/PR su `main`. Primo run riuscito (1m20s). Ripristinato `.env.example`. Aggiornato #28, aperto #30. |
 | 2026-11-05 | Corretto #26: in `/books` il modulo ha pagine e data di fine (`BookItem` con `Pages`, `DateRead`, `DateAdded`), la tabella mostra "Finito il"; controlli in `POST /api/books`. Build: 0 errori, 0 avvisi. |
 | 2026-11-04 | Scoperto perché `/stats` restava su "Loading": frontend avviato prima della build (404 sul nuovo `.wasm`). Aggiunta in §5 la regola "dopo ogni build riavvia il frontend". |
