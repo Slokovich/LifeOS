@@ -237,7 +237,7 @@ git switch main; git pull; git branch -d tipo/descrizione
 git tag v0.1.0            # etichetta l'ultimo commit con il numero di versione
 git push origin v0.1.0    # manda il tag su GitHub: parte release.yml
 ```
-Le immagini compaiono nella sezione **Packages** del profilo GitHub. Numeri di versione nella forma `vMAGGIORE.MINORE.CORREZIONE` (versionamento semantico).
+Le immagini compaiono nella sezione **Packages** del profilo GitHub. **Dopo il primo rilascio** controllare la visibilità di `lifeos-api` e `lifeos-web` (Package settings → Danger Zone → Change visibility): i pacchetti creati con `GITHUB_TOKEN` possono nascere privati, e allora `docker pull` da un altro PC richiede `docker login ghcr.io`. Possono essere pubblici: non contengono dati né segreti. Idee future dalla review: un *smoke test* (avviare il container e controllare che risponda) prima di pubblicare (vedi #28), e `latest` solo per le versioni definitive (non per `-rc`). Numeri di versione nella forma `vMAGGIORE.MINORE.CORREZIONE` (versionamento semantico).
 
 Test in locale: `dotnet test` (tutti) o `dotnet test LifeOS.Api.Tests` (solo il progetto di test).
 
