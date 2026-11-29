@@ -119,7 +119,7 @@ app.MapPendingEndpoints();
 // Statistiche di lettura per i grafici (sola lettura): /api/stats/books (Endpoints/StatsEndpoints.cs).
 app.MapStatsEndpoints();
 
-// IA: prova di collegamento con Claude su /api/ping-ai (temporanea, Endpoints/AiEndpoints.cs).
+// Agenti IA: conversazione con l'agente Libri su /api/agents/books (Endpoints/AiEndpoints.cs).
 app.MapAiEndpoints();
 
 // ─── 4. AVVIO ───────────────────────────────────────────────────────────────────
