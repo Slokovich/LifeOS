@@ -15,7 +15,11 @@ public enum PendingActionType
     /// <summary>Registra un libro iniziato o finito da un'altra persona (es. "Fra ha finito X").</summary>
     AddReaderBook,
     /// <summary>Registra un libro iniziato o finito dall'utente (es. "ho iniziato X il 30 ottobre").</summary>
-    AddMyBook
+    AddMyBook,
+    /// <summary>Aggiunge un corso (agente Apprendimento, es. "ho iniziato un corso di Docker su Udemy").</summary>
+    AddCourse,
+    /// <summary>Registra una sessione di studio già fatta (agente Apprendimento, es. "oggi ho studiato 45 minuti").</summary>
+    AddStudySession
 }
 
 /// <summary>A che punto è una proposta.</summary>

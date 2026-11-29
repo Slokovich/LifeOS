@@ -33,6 +33,12 @@ public class PendingActionService(LifeOSDbContext db)
     public record ReaderBookPayload(string? ReaderName, string Title, string Author, int? Pages, DateOnly? DateRead,
         DateOnly? DateStarted = null, bool Finished = true, bool Abandoned = false);
 
+    /// <summary>Dati della modifica AddCourse (agente Apprendimento).</summary>
+    public record CoursePayload(string Title, string Topic, string Platform, double TotalHours);
+
+    /// <summary>Dati della modifica AddStudySession: una sessione già fatta, quindi completata.</summary>
+    public record StudySessionPayload(int CourseId, DateTime Start, int Minutes, string? Notes);
+
     // ─── 1. CREAZIONE DELLE PROPOSTE (non modificano nulla) ───
 
     /// <summary>Propone di creare/aggiornare la challenge a numero di un anno.</summary>
@@ -78,6 +84,16 @@ public class PendingActionService(LifeOSDbContext db)
         return AddAsync(mine ? PendingActionType.AddMyBook : PendingActionType.AddReaderBook,
             new ReaderBookPayload(mine ? null : readerName, title, author, pages, dateRead, dateStarted, finished, abandoned), summary);
     }
+
+    /// <summary>Propone di aggiungere un corso (agente Apprendimento).</summary>
+    public Task<PendingAction> ProposeCourseAsync(string title, string topic, string platform, double totalHours) =>
+        AddAsync(PendingActionType.AddCourse, new CoursePayload(title, topic, platform, totalHours),
+            $"Aggiungi il corso \"{title}\" ({topic}, {platform}, {totalHours:0.#} ore)");
+
+    /// <summary>Propone di registrare una sessione di studio già fatta su un corso.</summary>
+    public Task<PendingAction> ProposeStudySessionAsync(int courseId, string courseTitle, DateTime start, int minutes, string? notes) =>
+        AddAsync(PendingActionType.AddStudySession, new StudySessionPayload(courseId, start, minutes, notes),
+            $"Registra {minutes} minuti di studio su \"{courseTitle}\" il {start:dd/MM/yyyy}");
 
     /// <summary>Salva una proposta in attesa. La frase mostrata all'utente la scrive il codice.</summary>
     private async Task<PendingAction> AddAsync(PendingActionType type, object payload, string summary)
@@ -186,6 +202,28 @@ public class PendingActionService(LifeOSDbContext db)
                     ApplyReading(newBook, mb);
                     db.Books.Add(newBook);
                 }
+                break;
+
+            case PendingActionType.AddCourse:
+                var course = JsonSerializer.Deserialize<CoursePayload>(action.PayloadJson)!;
+                db.Courses.Add(new Course
+                {
+                    Title = course.Title, Topic = course.Topic, Platform = course.Platform, TotalHours = course.TotalHours
+                });
+                break;
+
+            case PendingActionType.AddStudySession:
+                var session = JsonSerializer.Deserialize<StudySessionPayload>(action.PayloadJson)!;
+                // Il corso potrebbe essere stato eliminato tra la proposta e la conferma.
+                if (!await db.Courses.AnyAsync(c => c.Id == session.CourseId))
+                    return (true, "Il corso di questa sessione non esiste più.");
+                // Sessione già fatta: minuti previsti = minuti effettivi, completata.
+                db.StudySessions.Add(new StudySession
+                {
+                    CourseId = session.CourseId, ScheduledStart = session.Start,
+                    PlannedMinutes = session.Minutes, ActualMinutes = session.Minutes,
+                    IsCompleted = true, Notes = session.Notes
+                });
                 break;
 
             default:

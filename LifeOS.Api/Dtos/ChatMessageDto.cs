@@ -12,4 +12,10 @@ public class ChatMessageDto
 
     /// <summary>Il testo del messaggio.</summary>
     public required string Text { get; set; }
+
+    /// <summary>
+    /// Per le risposte: quale agente le ha scritte ("libri", "apprendimento"). Serve all'orchestratore
+    /// per dire a ogni agente quali risposte NON sono sue (vedi OrchestratorAgent.ForAgent).
+    /// </summary>
+    public string? Agent { get; set; }
 }

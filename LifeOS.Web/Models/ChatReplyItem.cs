@@ -2,7 +2,7 @@
 namespace LifeOS.Web.Models;
 
 /// <summary>
-/// La risposta dell'API a un messaggio di chat: il JSON { "answer": "...", "proposals": [...] }.
+/// La risposta dell'API a un messaggio di chat: il JSON { "answer": "...", "proposals": [...], "agent": "..." }.
 /// </summary>
 public class ChatReplyItem
 {
@@ -11,4 +11,7 @@ public class ChatReplyItem
 
     /// <summary>Le modifiche che l'agente propone in questo turno (vuoto se nessuna).</summary>
     public List<ProposalItem> Proposals { get; set; } = [];
+
+    /// <summary>Quale agente ha risposto ("libri", "apprendimento"): lo sceglie l'orchestratore.</summary>
+    public string? Agent { get; set; }
 }
