@@ -22,10 +22,12 @@ public static class AiEndpoints
         });
 
         // POST /api/recap?month=2026-11 → recap del mese scritto dagli agenti Libri e Apprendimento e unito
-        // dall'orchestratore (OrchestratorAgent.RecapAsync), poi pubblicato su Notion via MCP (NotionPublisher).
-        // POST e non GET perché costa token (3+ chiamate a Claude) e crea una pagina su Notion.
+        // dall'orchestratore e pubblicato su Notion via MCP (Services/RecapService.cs). Lo stesso recap parte da solo
+        // il 1° del mese (RecapScheduler): questo endpoint serve per rifarlo a mano o per un mese passato.
+        // Se il mese è già su Notion la pagina viene AGGIORNATA, non duplicata.
+        // POST e non GET perché costa token (3+ chiamate a Claude) e scrive su Notion.
         // Senza "month" usa il mese scorso; publish=false genera il recap senza pubblicarlo (per le prove).
-        app.MapPost("/api/recap", async (string? month, bool? publish, OrchestratorAgent orchestrator, NotionPublisher notion) =>
+        app.MapPost("/api/recap", async (string? month, bool? publish, RecapService recaps) =>
         {
             var today = DateOnly.FromDateTime(DateTime.Today);
             var target = today.AddMonths(-1);
@@ -33,22 +35,8 @@ public static class AiEndpoints
                 return Results.BadRequest("Il mese va scritto come anno-mese, per esempio 2026-11.");
             if (target > today)
                 return Results.BadRequest("Il mese non può essere nel futuro.");
-            RecapDto recap;
-            try { recap = await orchestrator.RecapAsync(target.Year, target.Month); }
+            try { return Results.Ok(await recaps.CreateAsync(target.Year, target.Month, publish != false)); }
             catch (Exception ex) { return Results.Problem($"{ex.GetType().Name}: {ex.Message}"); }
-
-            // Pubblicazione: se fallisce il recap si restituisce lo stesso, con il motivo in NotionError.
-            if (publish != false && notion.IsConfigured)
-            {
-                // Il titolo della pagina è la prima riga "# ..." del recap; il resto diventa il contenuto.
-                var lines = recap.Text.Split('\n').ToList();
-                var hasTitle = lines.Count > 0 && lines[0].StartsWith("# ");
-                var title = hasTitle ? lines[0][2..].Trim() : $"Recap {target:yyyy-MM}";
-                var body = hasTitle ? string.Join('\n', lines.Skip(1)).Trim() : recap.Text;
-                try { recap = recap with { NotionUrl = await notion.PublishAsync(title, body) }; }
-                catch (Exception ex) { recap = recap with { NotionError = $"{ex.GetType().Name}: {ex.Message}" }; }
-            }
-            return Results.Ok(recap);
         });
 
         // POST /api/agents/books → conversazione DIRETTA con l'agente Libri, senza orchestratore

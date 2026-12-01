@@ -72,6 +72,15 @@ public class OrchestratorAgent(IChatClient chat, BookAgent books, LearningAgent 
         ["gennaio", "febbraio", "marzo", "aprile", "maggio", "giugno",
          "luglio", "agosto", "settembre", "ottobre", "novembre", "dicembre"];
 
+    /// <summary>Il mese in italiano, es. "novembre 2026".</summary>
+    public static string PeriodName(int year, int month) => $"{MonthNames[month - 1]} {year}";
+
+    /// <summary>
+    /// Titolo del recap e della sua pagina su Notion, es. "Recap di novembre 2026". Lo decide il codice e non Claude:
+    /// serve sempre identico per riconoscere un recap già pubblicato (niente duplicati).
+    /// </summary>
+    public static string RecapTitle(int year, int month) => $"Recap di {PeriodName(year, month)}";
+
     /// <summary>
     /// Recap di un mese con PIÙ AGENTI che collaborano (catena in 3 passi):
     /// 1. l'agente Libri riassume le letture del mese (con GetMonthSummary e GetChallengeProgress);
@@ -82,7 +91,7 @@ public class OrchestratorAgent(IChatClient chat, BookAgent books, LearningAgent 
     /// </summary>
     public async Task<RecapDto> RecapAsync(int year, int month)
     {
-        var period = $"{MonthNames[month - 1]} {year}";
+        var period = PeriodName(year, month);
         var lastDay = DateTime.DaysInMonth(year, month);
 
         // 1. Agente Libri. Gli chiediamo solo dati e di non proporre modifiche: è un riassunto, non una conversazione.

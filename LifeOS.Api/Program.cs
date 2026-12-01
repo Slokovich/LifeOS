@@ -68,6 +68,11 @@ builder.Services.AddScoped<OrchestratorAgent>();
 // Pubblicazione su Notion tramite MCP (Services/NotionPublisher.cs): LifeOS fa da client del server MCP di Notion.
 builder.Services.AddScoped<NotionPublisher>();
 
+// Recap mensile (Services/RecapService.cs), usato dall'endpoint POST /api/recap e dal servizio in background
+// RecapScheduler, che lo pubblica da solo il 1° del mese se Recap:AutoPublish = true (solo in Docker).
+builder.Services.AddScoped<RecapService>();
+builder.Services.AddHostedService<RecapScheduler>();
+
 // JSON: gli enum (es. ReadingStatus) viaggiano come parole ("Read") e non come numeri (2),
 // in entrambe le direzioni. È coerente con il database, dove sono salvati come testo (CLAUDE.md §8).
 builder.Services.ConfigureHttpJsonOptions(options =>

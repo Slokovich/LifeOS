@@ -15,6 +15,9 @@ namespace LifeOS.Api.Services;
 /// </summary>
 public class NotionPublisher(IConfiguration config, ILoggerFactory loggerFactory)
 {
+    /// <summary>Una pagina di Notion: id (per modificarla) e indirizzo (da mostrare all'utente).</summary>
+    public record NotionPage(string Id, string Url);
+
     /// <summary>Versione fissa del server MCP di Notion (§7: mai versioni "jolly"). Verificata il 2026-12-01.</summary>
     public const string ServerPackage = "@notionhq/notion-mcp-server@2.6.1";
 
@@ -25,15 +28,61 @@ public class NotionPublisher(IConfiguration config, ILoggerFactory loggerFactory
     public bool IsConfigured => !string.IsNullOrWhiteSpace(Token) && !string.IsNullOrWhiteSpace(ParentPageId);
 
     /// <summary>
-    /// Crea una sottopagina di "LifeOS recap" con il titolo e il testo Markdown dati; restituisce l'indirizzo della pagina.
-    /// Lancia un'eccezione se il server MCP o Notion rispondono con un errore.
+    /// Cerca tra le sottopagine di "LifeOS recap" quella con questo titolo; null se non c'è.
+    /// Usata dal recap automatico per non rigenerare (e pagare) un recap già pubblicato.
     /// </summary>
-    public async Task<string> PublishAsync(string title, string markdown, CancellationToken ct = default)
+    public async Task<NotionPage?> FindPageAsync(string title, CancellationToken ct = default)
+    {
+        await using var client = await ConnectAsync(ct);
+        return await FindChildPageAsync(client, title, ct);
+    }
+
+    /// <summary>
+    /// Pubblica il recap come sottopagina di "LifeOS recap". Se esiste già una pagina con lo stesso titolo ne
+    /// SOSTITUISCE il contenuto invece di crearne un'altra (niente duplicati, CLAUDE.md §9 #38).
+    /// Created = true se la pagina è nuova. Lancia un'eccezione se il server MCP o Notion rispondono con un errore.
+    /// </summary>
+    public async Task<(NotionPage Page, bool Created)> PublishAsync(string title, string markdown, CancellationToken ct = default)
+    {
+        await using var client = await ConnectAsync(ct);
+
+        // 1. C'è già? Allora si riusa quella pagina.
+        var page = await FindChildPageAsync(client, title, ct);
+        var created = page is null;
+
+        // 2. Altrimenti si crea la pagina vuota sotto la pagina madre. Gli argomenti seguono lo schema dello
+        //    strumento (stesso formato dell'API di Notion: parent + properties.title).
+        if (page is null)
+        {
+            var result = await CallAsync(client, "API-post-page", new
+            {
+                parent = new { page_id = ParentPageId },
+                properties = new { title = new { title = new[] { new { text = new { content = title } } } } }
+            }, ct);
+            page = new NotionPage(result.GetProperty("id").GetString()!, result.GetProperty("url").GetString()!);
+        }
+
+        // 3. Scrive (o riscrive) il contenuto in Markdown: lo strumento lo converte nei blocchi di Notion.
+        await CallAsync(client, "API-update-page-markdown", new
+        {
+            page_id = page.Id,
+            type = "replace_content",
+            replace_content = new { new_str = markdown }
+        }, ct);
+
+        return (page, created);
+    }
+
+    /// <summary>
+    /// Avvia il server MCP di Notion e si collega (handshake "initialize" del protocollo).
+    /// Chi lo chiama usa "await using": alla fine il server viene spento, anche in caso di errore.
+    /// </summary>
+    private async Task<McpClient> ConnectAsync(CancellationToken ct)
     {
         if (!IsConfigured) throw new InvalidOperationException("Notion non configurato (Notion:Token e Notion:ParentPageId).");
 
-        // 1. Avvio del server MCP. Di default con "npx" (scarica il pacchetto la prima volta); in Docker
-        //    il server è già installato nell'immagine e Notion:McpCommand = "notion-mcp-server" evita il download.
+        // Di default con "npx" (scarica il pacchetto la prima volta); in Docker il server è già installato
+        // nell'immagine e Notion:McpCommand = "notion-mcp-server" evita il download.
         var command = config["Notion:McpCommand"];
         var transport = new StdioClientTransport(new StdioClientTransportOptions
         {
@@ -43,27 +92,36 @@ public class NotionPublisher(IConfiguration config, ILoggerFactory loggerFactory
             // Il token passa come variabile d'ambiente del processo figlio, mai sulla riga di comando (si vedrebbe nei log).
             EnvironmentVariables = new Dictionary<string, string?> { ["NOTION_TOKEN"] = Token }
         });
-        await using var client = await McpClient.CreateAsync(transport, loggerFactory: loggerFactory, cancellationToken: ct);
+        return await McpClient.CreateAsync(transport, loggerFactory: loggerFactory, cancellationToken: ct);
+    }
 
-        // 2. Crea la pagina vuota sotto la pagina madre. Gli argomenti seguono lo schema dello strumento
-        //    (stesso formato dell'API di Notion: parent + properties.title).
-        var created = await CallAsync(client, "API-post-page", new
+    /// <summary>
+    /// Scorre le sottopagine della pagina madre con lo strumento API-get-block-children (100 alla volta,
+    /// seguendo next_cursor se ce ne sono di più) e restituisce quella con il titolo cercato.
+    /// </summary>
+    private async Task<NotionPage?> FindChildPageAsync(McpClient client, string title, CancellationToken ct)
+    {
+        string? cursor = null;
+        do
         {
-            parent = new { page_id = ParentPageId },
-            properties = new { title = new { title = new[] { new { text = new { content = title } } } } }
-        }, ct);
-        var pageId = created.GetProperty("id").GetString()!;
-        var url = created.GetProperty("url").GetString()!;
+            var children = await CallAsync(client, "API-get-block-children", cursor is null
+                ? new { block_id = ParentPageId, page_size = 100 }
+                : (object)new { block_id = ParentPageId, page_size = 100, start_cursor = cursor }, ct);
 
-        // 3. Scrive il contenuto in Markdown (lo strumento lo converte nei blocchi di Notion).
-        await CallAsync(client, "API-update-page-markdown", new
-        {
-            page_id = pageId,
-            type = "replace_content",
-            replace_content = new { new_str = markdown }
-        }, ct);
-
-        return url;
+            foreach (var block in children.GetProperty("results").EnumerateArray())
+            {
+                if (block.GetProperty("type").GetString() == "child_page"
+                    && block.GetProperty("child_page").GetProperty("title").GetString() == title)
+                {
+                    // Il blocco non contiene l'indirizzo: lo chiediamo con API-retrieve-a-page.
+                    var id = block.GetProperty("id").GetString()!;
+                    var details = await CallAsync(client, "API-retrieve-a-page", new { page_id = id }, ct);
+                    return new NotionPage(id, details.GetProperty("url").GetString()!);
+                }
+            }
+            cursor = children.TryGetProperty("next_cursor", out var next) && next.ValueKind == JsonValueKind.String ? next.GetString() : null;
+        } while (cursor is not null);
+        return null;
     }
 
     /// <summary>
