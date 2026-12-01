@@ -19,6 +19,10 @@ services:
       # Fuso orario italiano: senza, il container usa UTC e tra mezzanotte e l'una (le due con l'ora legale)
       # DateTime.Today è ancora "ieri", quindi una lettura o una sessione di "oggi" risulta nel futuro.
       TZ: Europe/Rome
+      # Notion per il recap mensile (facoltativi: se mancano il recap si genera ma non si pubblica).
+      # ":-" = valore vuoto se la variabile non c'è nel .env, così chi non usa Notion non deve aggiungerla.
+      Notion__Token: ${NOTION_TOKEN:-}
+      Notion__ParentPageId: ${NOTION_PARENT_PAGE_ID:-}
       # Crea o aggiorna le tabelle all'avvio (applica le migrazioni EF): serve su un PC nuovo.
       Database__MigrateOnStartup: "true"
     volumes:

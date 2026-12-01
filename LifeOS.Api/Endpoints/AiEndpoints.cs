@@ -20,7 +20,22 @@ public static class AiEndpoints
             catch (Exception ex) { return Results.Problem($"{ex.GetType().Name}: {ex.Message}"); }
         });
 
-        // POST /api/agents/books → conversazione DIRETTA con l'agente Libri, senza orchestratore
+        // POST /api/recap?month=2026-11 → recap del mese scritto dagli agenti Libri e Apprendimento e unito
+        // dall'orchestratore (OrchestratorAgent.RecapAsync). POST e non GET perché costa token (3+ chiamate a Claude)
+        // e più avanti pubblicherà anche la pagina su Notion. Senza "month" usa il mese scorso.
+        app.MapPost("/api/recap", async (string? month, OrchestratorAgent orchestrator) =>
+        {
+            var today = DateOnly.FromDateTime(DateTime.Today);
+            var target = today.AddMonths(-1);
+            if (month is not null && !DateOnly.TryParseExact(month + "-01", "yyyy-MM-dd", out target))
+                return Results.BadRequest("Il mese va scritto come anno-mese, per esempio 2026-11.");
+            if (target > today)
+                return Results.BadRequest("Il mese non può essere nel futuro.");
+            try { return Results.Ok(await orchestrator.RecapAsync(target.Year, target.Month)); }
+            catch (Exception ex) { return Results.Problem($"{ex.GetType().Name}: {ex.Message}"); }
+        });
+
+        // POST /api/agents/books →conversazione DIRETTA con l'agente Libri, senza orchestratore
         // (com'era prima del 2026-11-29; resta per le prove). Il corpo è la lista dei messaggi finora,
         // l'ultimo è la nuova domanda dell'utente. Ogni chiamata costa pochi centesimi.
         app.MapPost("/api/agents/books", async (List<ChatMessageDto> messages, BookAgent agent) =>
