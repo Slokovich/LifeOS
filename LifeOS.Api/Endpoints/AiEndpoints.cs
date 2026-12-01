@@ -1,5 +1,6 @@
 using LifeOS.Api.Agents;       // BookAgent, OrchestratorAgent
 using LifeOS.Api.Dtos;         // ChatMessageDto
+using LifeOS.Api.Services;     // NotionPublisher
 
 namespace LifeOS.Api.Endpoints;
 
@@ -21,9 +22,10 @@ public static class AiEndpoints
         });
 
         // POST /api/recap?month=2026-11 → recap del mese scritto dagli agenti Libri e Apprendimento e unito
-        // dall'orchestratore (OrchestratorAgent.RecapAsync). POST e non GET perché costa token (3+ chiamate a Claude)
-        // e più avanti pubblicherà anche la pagina su Notion. Senza "month" usa il mese scorso.
-        app.MapPost("/api/recap", async (string? month, OrchestratorAgent orchestrator) =>
+        // dall'orchestratore (OrchestratorAgent.RecapAsync), poi pubblicato su Notion via MCP (NotionPublisher).
+        // POST e non GET perché costa token (3+ chiamate a Claude) e crea una pagina su Notion.
+        // Senza "month" usa il mese scorso; publish=false genera il recap senza pubblicarlo (per le prove).
+        app.MapPost("/api/recap", async (string? month, bool? publish, OrchestratorAgent orchestrator, NotionPublisher notion) =>
         {
             var today = DateOnly.FromDateTime(DateTime.Today);
             var target = today.AddMonths(-1);
@@ -31,11 +33,25 @@ public static class AiEndpoints
                 return Results.BadRequest("Il mese va scritto come anno-mese, per esempio 2026-11.");
             if (target > today)
                 return Results.BadRequest("Il mese non può essere nel futuro.");
-            try { return Results.Ok(await orchestrator.RecapAsync(target.Year, target.Month)); }
+            RecapDto recap;
+            try { recap = await orchestrator.RecapAsync(target.Year, target.Month); }
             catch (Exception ex) { return Results.Problem($"{ex.GetType().Name}: {ex.Message}"); }
+
+            // Pubblicazione: se fallisce il recap si restituisce lo stesso, con il motivo in NotionError.
+            if (publish != false && notion.IsConfigured)
+            {
+                // Il titolo della pagina è la prima riga "# ..." del recap; il resto diventa il contenuto.
+                var lines = recap.Text.Split('\n').ToList();
+                var hasTitle = lines.Count > 0 && lines[0].StartsWith("# ");
+                var title = hasTitle ? lines[0][2..].Trim() : $"Recap {target:yyyy-MM}";
+                var body = hasTitle ? string.Join('\n', lines.Skip(1)).Trim() : recap.Text;
+                try { recap = recap with { NotionUrl = await notion.PublishAsync(title, body) }; }
+                catch (Exception ex) { recap = recap with { NotionError = $"{ex.GetType().Name}: {ex.Message}" }; }
+            }
+            return Results.Ok(recap);
         });
 
-        // POST /api/agents/books →conversazione DIRETTA con l'agente Libri, senza orchestratore
+        // POST /api/agents/books → conversazione DIRETTA con l'agente Libri, senza orchestratore
         // (com'era prima del 2026-11-29; resta per le prove). Il corpo è la lista dei messaggi finora,
         // l'ultimo è la nuova domanda dell'utente. Ogni chiamata costa pochi centesimi.
         app.MapPost("/api/agents/books", async (List<ChatMessageDto> messages, BookAgent agent) =>

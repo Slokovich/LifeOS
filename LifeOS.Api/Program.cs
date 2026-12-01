@@ -65,6 +65,9 @@ builder.Services.AddScoped<BookAgent>();
 builder.Services.AddScoped<LearningAgent>();
 builder.Services.AddScoped<OrchestratorAgent>();
 
+// Pubblicazione su Notion tramite MCP (Services/NotionPublisher.cs): LifeOS fa da client del server MCP di Notion.
+builder.Services.AddScoped<NotionPublisher>();
+
 // JSON: gli enum (es. ReadingStatus) viaggiano come parole ("Read") e non come numeri (2),
 // in entrambe le direzioni. È coerente con il database, dove sono salvati come testo (CLAUDE.md §8).
 builder.Services.ConfigureHttpJsonOptions(options =>

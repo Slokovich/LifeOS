@@ -23,6 +23,8 @@ services:
       # ":-" = valore vuoto se la variabile non c'è nel .env, così chi non usa Notion non deve aggiungerla.
       Notion__Token: ${NOTION_TOKEN:-}
       Notion__ParentPageId: ${NOTION_PARENT_PAGE_ID:-}
+      # Server MCP di Notion già installato nell'immagine (LifeOS.Api/Dockerfile, fase 2): niente npx.
+      Notion__McpCommand: notion-mcp-server
       # Crea o aggiorna le tabelle all'avvio (applica le migrazioni EF): serve su un PC nuovo.
       Database__MigrateOnStartup: "true"
     volumes:
