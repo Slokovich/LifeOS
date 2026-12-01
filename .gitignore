@@ -496,5 +496,6 @@ credentials*.json
 token*.json
 client_secret*.json
 
-# Database usato da Docker (volume di docker-compose.yml)
-data/
+# Database usato da Docker (volume di docker-compose.yml). "/" iniziale = solo la cartella data/ nella radice:
+# senza, su Windows (che non distingue maiuscole e minuscole) escludeva anche LifeOS.Api/Data/ con le migrazioni (#42).
+/data/

@@ -163,9 +163,54 @@ namespace LifeOS.Api.Data.Migrations
                     b.Property<double>("TotalHours")
                         .HasColumnType("REAL");
 
+                    b.Property<string>("YouTubePlaylistId")
+                        .HasMaxLength(64)
+                        .HasColumnType("TEXT");
+
                     b.HasKey("Id");
 
+                    b.HasIndex("YouTubePlaylistId")
+                        .IsUnique();
+
                     b.ToTable("Courses");
+                });
+
+            modelBuilder.Entity("LifeOS.Api.Models.CourseVideo", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("INTEGER");
+
+                    b.Property<int>("CourseId")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<int>("DurationSeconds")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<int>("Position")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("Title")
+                        .IsRequired()
+                        .HasMaxLength(300)
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime?>("WatchedAt")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("YouTubeVideoId")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("CourseId");
+
+                    b.HasIndex("YouTubeVideoId", "CourseId")
+                        .IsUnique();
+
+                    b.ToTable("CourseVideos");
                 });
 
             modelBuilder.Entity("LifeOS.Api.Models.Friend", b =>
@@ -437,6 +482,17 @@ namespace LifeOS.Api.Data.Migrations
                         .IsRequired();
                 });
 
+            modelBuilder.Entity("LifeOS.Api.Models.CourseVideo", b =>
+                {
+                    b.HasOne("LifeOS.Api.Models.Course", "Course")
+                        .WithMany("Videos")
+                        .HasForeignKey("CourseId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Course");
+                });
+
             modelBuilder.Entity("LifeOS.Api.Models.ReaderBook", b =>
                 {
                     b.HasOne("LifeOS.Api.Models.Reader", "Reader")
@@ -473,6 +529,8 @@ namespace LifeOS.Api.Data.Migrations
             modelBuilder.Entity("LifeOS.Api.Models.Course", b =>
                 {
                     b.Navigation("Sessions");
+
+                    b.Navigation("Videos");
                 });
 
             modelBuilder.Entity("LifeOS.Api.Models.Reader", b =>

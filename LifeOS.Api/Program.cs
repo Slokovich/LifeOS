@@ -34,6 +34,12 @@ builder.Services.AddDbContext<LifeOSDbContext>(options =>
 // come il database che usa.
 builder.Services.AddScoped<GoodreadsImportService>();
 
+// Corsi da YouTube: lettura delle playlist con la YouTube Data API (Services/YouTubeService.cs, chiave YouTube:ApiKey)
+// e import della cronologia esportata da Google Takeout (Services/WatchHistoryImporter.cs).
+// AddHttpClient gestisce da solo le connessioni HTTP (non va creato un HttpClient a ogni richiesta).
+builder.Services.AddHttpClient<YouTubeService>();
+builder.Services.AddScoped<WatchHistoryImporter>();
+
 // Client per Claude. Viene creato solo la prima volta che serve (così le altre funzioni
 // dell'API restano utilizzabili anche senza chiave). La chiave sta negli user-secrets
 // (Anthropic:ApiKey, mai nei file del progetto); il nome del modello è in appsettings.json.
@@ -131,6 +137,9 @@ app.MapPendingEndpoints();
 
 // Statistiche di lettura per i grafici (sola lettura): /api/stats/books (Endpoints/StatsEndpoints.cs).
 app.MapStatsEndpoints();
+
+// Corsi: elenco con avanzamento, aggiunta da playlist YouTube, import della cronologia di Takeout: /api/courses (Endpoints/CourseEndpoints.cs).
+app.MapCourseEndpoints();
 
 // Agenti IA: chat tramite l'orchestratore su /api/agents/chat, agente Libri diretto su /api/agents/books (Endpoints/AiEndpoints.cs).
 app.MapAiEndpoints();

@@ -28,6 +28,8 @@ services:
       # Recap automatico il 1° del mese (Services/RecapScheduler.cs). Solo qui e non con dotnet run,
       # così due copie di LifeOS accese insieme non pubblicano lo stesso recap.
       Recap__AutoPublish: "true"
+      # Chiave della YouTube Data API v3 per importare i corsi dalle playlist (facoltativa).
+      YouTube__ApiKey: ${YOUTUBE_API_KEY:-}
       # Crea o aggiorna le tabelle all'avvio (applica le migrazioni EF): serve su un PC nuovo.
       Database__MigrateOnStartup: "true"
     volumes:
