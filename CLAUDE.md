@@ -3,7 +3,7 @@
 > **A cosa serve questo file.** È il punto di partenza per chiunque lavori su LifeOS: persone (anche non esperte di programmazione) e assistenti IA (Claude Code, Copilot, ecc.). Spiega cos'è il progetto, com'è organizzato, come avviarlo, quali scelte sono state fatte e quali problemi sono noti.
 > Claude Code lo legge automaticamente all'inizio di ogni sessione, quindi tutto ciò che è scritto qui diventa "contesto" per l'IA.
 
-**Ultimo aggiornamento:** 2026-12-01 (corsi da YouTube: playlist con la YouTube Data API, progressi dalla cronologia di Google Takeout, pagina `/courses`, tabella `CourseVideo`)
+**Ultimo aggiornamento:** 2026-12-02 (README.md per GitHub)
 **Repository GitHub (pubblico):** https://github.com/Slokovich/LifeOS — branch principale `main`
 
 ---
@@ -92,6 +92,7 @@ LifeOS è un'**app personale** che aiuta a organizzare la vita quotidiana (sport
 ```
 LifeOS/
 ├── CLAUDE.md                  ← questo file
+├── README.md                  ← presentazione per GitHub: cosa fa, struttura, avvio, test, automatismi (sintesi di questo file)
 ├── LifeOS.sln                 ← "soluzione": raggruppa i due progetti (aprila con Visual Studio)
 ├── docker-compose.yml         ← avvia API + frontend in Docker con un comando (§5)
 ├── docker-compose.e2e.yml     ← solo per i test e2e: sostituisce data/ con un volume usa e getta (§5)
@@ -539,6 +540,7 @@ LifeOS.Api ──► Orchestratore ──► Agenti (Sport, Cibo, Libri, Sociale
 
 | Data | Modifica |
 |---|---|
+| 2026-12-02 | Aggiunto `README.md` (presentazione per GitHub: funzioni, struttura, avvio con Docker e senza, test, workflow e recap automatico). Solo documentazione. |
 | 2026-11-01 | Creata la soluzione con `LifeOS.Api` e `LifeOS.Web` (template .NET 9). |
 | 2026-11-01 | Aggiunti pacchetti EF Core SQLite/Design 9.0.22 e Microsoft.Agents.AI 1.27.0. |
 | 2026-11-01 | Create cartelle `Agents/`, `Models/`, `Data/`, `Services/`; modelli `MealLog`, `MenstrualCycle`, `Book`, `Friend`, `Course`, `StudySession`; `LifeOSDbContext` registrato con SQLite. |
