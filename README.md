@@ -80,18 +80,29 @@ dotnet run --project LifeOS.Web   # terminale 2 → http://localhost:5222
 **Test unitari** (`LifeOS.Api.Tests`): controllano la logica che non usa l'IA né il database, ad esempio l'abbinamento dei libri di una sfida, la lettura dei link e delle durate di YouTube, l'import della cronologia, il titolo del recap e lo smistamento dell'orchestratore.
 
 ```bash
-dotnet test LifeOS.Api.Tests
+dotnet build LifeOS.sln          # compila tutto e segnala eventuali errori
+dotnet test LifeOS.Api.Tests     # esegue i test unitari
 ```
 
 **Test end-to-end** (`LifeOS.E2E.Tests`): un browser vero (Chromium, con Playwright) apre l'app avviata in Docker e la usa come farebbe una persona (aggiunge un libro, apre le statistiche). Usano un database temporaneo, quindi non toccano i dati veri.
 
+Con Docker Desktop acceso, un solo comando (Windows) fa tutto: spegne il LifeOS normale, avvia quello di prova, aspetta che risponda, esegue i test e riaccende il LifeOS normale.
+
+```powershell
+powershell -File run-e2e.ps1
+```
+
+Gli stessi passi a mano:
+
 ```bash
 docker compose down   # il LifeOS normale usa le stesse porte
 docker compose -f docker-compose.yml -f docker-compose.e2e.yml -p lifeos-e2e up -d --build
+# aspetta che http://localhost:5222 risponda
 dotnet build LifeOS.E2E.Tests
-pwsh LifeOS.E2E.Tests/bin/Debug/net9.0/playwright.ps1 install chromium   # solo la prima volta
+powershell -File LifeOS.E2E.Tests/bin/Debug/net9.0/playwright.ps1 install chromium   # solo la prima volta
 dotnet test LifeOS.E2E.Tests
-docker compose -p lifeos-e2e down -v
+docker compose -p lifeos-e2e down -v   # spegne la prova e cancella il suo database
+docker compose up -d                   # riaccende il LifeOS normale
 ```
 
 ## Automatismi

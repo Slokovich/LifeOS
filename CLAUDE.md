@@ -3,7 +3,7 @@
 > **A cosa serve questo file.** È il punto di partenza per chiunque lavori su LifeOS: persone (anche non esperte di programmazione) e assistenti IA (Claude Code, Copilot, ecc.). Spiega cos'è il progetto, com'è organizzato, come avviarlo, quali scelte sono state fatte e quali problemi sono noti.
 > Claude Code lo legge automaticamente all'inizio di ogni sessione, quindi tutto ciò che è scritto qui diventa "contesto" per l'IA.
 
-**Ultimo aggiornamento:** 2026-12-02 (README.md per GitHub)
+**Ultimo aggiornamento:** 2026-12-02 (README.md per GitHub, script run-e2e.ps1)
 **Repository GitHub (pubblico):** https://github.com/Slokovich/LifeOS — branch principale `main`
 
 ---
@@ -93,6 +93,7 @@ LifeOS è un'**app personale** che aiuta a organizzare la vita quotidiana (sport
 LifeOS/
 ├── CLAUDE.md                  ← questo file
 ├── README.md                  ← presentazione per GitHub: cosa fa, struttura, avvio, test, automatismi (sintesi di questo file)
+├── run-e2e.ps1                ← esegue i test e2e in locale con un comando (stessi passi di e2e.yml, poi riaccende il LifeOS normale)
 ├── LifeOS.sln                 ← "soluzione": raggruppa i due progetti (aprila con Visual Studio)
 ├── docker-compose.yml         ← avvia API + frontend in Docker con un comando (§5)
 ├── docker-compose.e2e.yml     ← solo per i test e2e: sostituisce data/ con un volume usa e getta (§5)
@@ -268,7 +269,7 @@ git push origin v0.1.0    # manda il tag su GitHub: parte release.yml
 ```
 Le immagini compaiono nella sezione **Packages** del profilo GitHub. **Dopo il primo rilascio** controllare la visibilità di `lifeos-api` e `lifeos-web` (Package settings → Danger Zone → Change visibility): i pacchetti creati con `GITHUB_TOKEN` possono nascere privati, e allora `docker pull` da un altro PC richiede `docker login ghcr.io`. Possono essere pubblici: non contengono dati né segreti. Idee future dalla review: un *smoke test* (avviare il container e controllare che risponda) prima di pubblicare (vedi #28), e `latest` solo per le versioni definitive (non per `-rc`). Numeri di versione nella forma `vMAGGIORE.MINORE.CORREZIONE` (versionamento semantico).
 
-**Test end-to-end (`LifeOS.E2E.Tests`, workflow `e2e.yml`):** un browser Chromium senza finestra (Playwright) apre l'app avviata in Docker e fa ciò che farebbe una persona. Il database è un **volume usa e getta** (`docker-compose.e2e.yml` sostituisce `./data:/data` con `!override`, che richiede Docker Compose 2.24.4 o successivo), quindi i test non toccano mai i dati veri. Niente chat nei test (costerebbe token e le risposte non sono ripetibili). In locale, con Docker Desktop acceso:
+**Test end-to-end (`LifeOS.E2E.Tests`, workflow `e2e.yml`):** **Con un comando:** `powershell -File run-e2e.ps1` (fa tutti i passi qui sotto, anche se un test fallisce). un browser Chromium senza finestra (Playwright) apre l'app avviata in Docker e fa ciò che farebbe una persona. Il database è un **volume usa e getta** (`docker-compose.e2e.yml` sostituisce `./data:/data` con `!override`, che richiede Docker Compose 2.24.4 o successivo), quindi i test non toccano mai i dati veri. Niente chat nei test (costerebbe token e le risposte non sono ripetibili). In locale, con Docker Desktop acceso:
 ```bash
 docker compose down                     # spegne il LifeOS normale: usa le stesse porte (5219/5222)
 docker compose -f docker-compose.yml -f docker-compose.e2e.yml -p lifeos-e2e up -d --build
@@ -541,6 +542,7 @@ LifeOS.Api ──► Orchestratore ──► Agenti (Sport, Cibo, Libri, Sociale
 | Data | Modifica |
 |---|---|
 | 2026-12-02 | Aggiunto `README.md` (presentazione per GitHub: funzioni, struttura, avvio con Docker e senza, test, workflow e recap automatico). Solo documentazione. |
+| 2026-12-02 | Script `run-e2e.ps1`: esegue i test e2e in locale con un comando (spegne il LifeOS normale, avvia la prova, aspetta 60 s al massimo che risponda, compila, installa Chromium, testa, e in ogni caso spegne la prova e riaccende il LifeOS normale). Salvato in UTF-8 con BOM (Windows PowerShell 5.1 legge male gli accenti senza). README: comandi manuali corretti (`powershell -File`, `docker compose up -d` finale). |
 | 2026-11-01 | Creata la soluzione con `LifeOS.Api` e `LifeOS.Web` (template .NET 9). |
 | 2026-11-01 | Aggiunti pacchetti EF Core SQLite/Design 9.0.22 e Microsoft.Agents.AI 1.27.0. |
 | 2026-11-01 | Create cartelle `Agents/`, `Models/`, `Data/`, `Services/`; modelli `MealLog`, `MenstrualCycle`, `Book`, `Friend`, `Course`, `StudySession`; `LifeOSDbContext` registrato con SQLite. |
