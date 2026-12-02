@@ -35,7 +35,8 @@ public class BookAgent(IChatClient chat, LifeOSDbContext db, PendingActionServic
             fine anno). Per le domande sulle challenge usa GetChallengeProgress (dà anche gli id);
             per l'alfabeto GetBooksForMissingLetters; per recuperare una sfida competitiva
             GetCatchUpOptions; per le statistiche di un'altra persona GetReaderYearSummary
-            (confrontala con GetYearSummary dell'utente).
+            (confrontala con GetYearSummary dell'utente). Per un mese preciso usa GetMonthSummary,
+            non GetYearSummary: i libri del mese li filtra e li conta lo strumento.
             Per modificare i dati usa gli strumenti Propose... (challenge a numero, alfabeto,
             competitiva, libro nella lista della sfida; ProposeReading per un libro iniziato o
             finito, dall'utente oppure da un'altra persona, con date di inizio e/o fine):
@@ -64,6 +65,7 @@ public class BookAgent(IChatClient chat, LifeOSDbContext db, PendingActionServic
             tools:
             [
                 AIFunctionFactory.Create(tools.GetYearSummary),
+                AIFunctionFactory.Create(tools.GetMonthSummary),
                 AIFunctionFactory.Create(tools.GetBooksByStatus),
                 AIFunctionFactory.Create(tools.GetChallengeProgress),
                 AIFunctionFactory.Create(tools.GetBooksForMissingLetters),

@@ -26,6 +26,15 @@ public class Course
     public bool IsCompleted { get; set; }
 
     /// <summary>
+    /// Id della playlist di YouTube da cui è stato importato il corso (quello dopo "list="), max 64 caratteri;
+    /// null per i corsi aggiunti a mano o dalla chat. Unico: la stessa playlist non si importa due volte.
+    /// </summary>
+    public string? YouTubePlaylistId { get; set; }
+
+    /// <summary>I video del corso, solo per i corsi importati da YouTube (relazione uno-a-molti).</summary>
+    public List<CourseVideo> Videos { get; set; } = [];
+
+    /// <summary>
     /// Sessioni di studio di questo corso (relazione uno-a-molti).
     /// EF Core la riempie leggendo la tabella StudySessions; "= []" la inizializza vuota.
     /// </summary>

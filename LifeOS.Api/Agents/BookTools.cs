@@ -37,6 +37,32 @@ public class BookTools(LifeOSDbContext db, PendingActionService pending)
         };
     }
 
+    /// <summary>
+    /// Riepilogo dei libri finiti in un mese (usato dal recap mensile e dalla chat, es. "cosa ho letto a ottobre?").
+    /// Il filtro sul mese lo fa il codice: se Claude ricevesse l'anno intero dovrebbe contare da solo (CLAUDE.md §12.1.1).
+    /// </summary>
+    [Description("Riepilogo dei libri letti (finiti) in un mese: quanti, pagine totali, voto medio e titoli con voto e data.")]
+    public async Task<object> GetMonthSummary(
+        [Description("L'anno, per esempio 2026")] int year,
+        [Description("Il mese, da 1 (gennaio) a 12 (dicembre)")] int month)
+    {
+        if (month is < 1 or > 12) return new { error = "Il mese deve essere tra 1 e 12." };
+
+        // Stessa regola dell'anno (stato "Letto" + data di fine), poi si tengono solo i libri del mese.
+        var read = (await BooksReadIn(year)).Where(b => b.DateRead!.Value.Month == month).ToList();
+
+        var rated = read.Where(b => b.MyRating > 0).ToList(); // 0 = nessun voto (§8)
+        return new
+        {
+            year,
+            month,
+            booksRead = read.Count,
+            totalPages = read.Sum(b => b.Pages ?? 0),
+            averageRating = rated.Count > 0 ? Math.Round(rated.Average(b => b.MyRating), 2) : (decimal?)null,
+            books = read.Select(b => new { b.Title, b.Author, b.Pages, rating = b.MyRating > 0 ? b.MyRating : (decimal?)null, finished = b.DateRead })
+        };
+    }
+
     /// <summary>Stato di TUTTE le challenge di un anno, calcolato dal codice di ogni tipo di challenge.</summary>
     [Description("Stato di tutte le challenge di lettura di un anno (a numero: libri letti, mancanti, ritmo; alfabeto: lettere coperte e mancanti; competitiva: punteggio tuo e dell'avversaria libro per libro). Restituisce anche l'id di ogni challenge.")]
     public async Task<object> GetChallengeProgress(

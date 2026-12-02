@@ -24,6 +24,7 @@ public class LifeOSDbContext(DbContextOptions<LifeOSDbContext> options) : DbCont
     public DbSet<Friend> Friends => Set<Friend>();                    // amici (agente Sociale)
     public DbSet<Course> Courses => Set<Course>();                    // corsi (agente Apprendimento)
     public DbSet<StudySession> StudySessions => Set<StudySession>();  // sessioni di studio
+    public DbSet<CourseVideo> CourseVideos => Set<CourseVideo>();     // video dei corsi importati da YouTube
 
     /// <summary>
     /// Configurazione dettagliata delle tabelle: lunghezze massime, indici, relazioni,
@@ -122,6 +123,25 @@ public class LifeOSDbContext(DbContextOptions<LifeOSDbContext> options) : DbCont
              .WithOne(s => s.Course)
              .HasForeignKey(s => s.CourseId)
              .OnDelete(DeleteBehavior.Cascade);
+
+            // Una playlist si importa una volta sola (i corsi senza playlist, null, non contano per l'unicità).
+            e.Property(c => c.YouTubePlaylistId).HasMaxLength(64);
+            e.HasIndex(c => c.YouTubePlaylistId).IsUnique();
+
+            // Video di YouTube: eliminando il corso si eliminano anche i suoi video.
+            e.HasMany(c => c.Videos)
+             .WithOne(v => v.Course)
+             .HasForeignKey(v => v.CourseId)
+             .OnDelete(DeleteBehavior.Cascade);
+        });
+
+        modelBuilder.Entity<CourseVideo>(e =>
+        {
+            e.Property(v => v.YouTubeVideoId).HasMaxLength(20);
+            e.Property(v => v.Title).HasMaxLength(300);
+            // Lo stesso video non compare due volte nello stesso corso; l'indice serve anche all'import
+            // della cronologia, che cerca i video per id.
+            e.HasIndex(v => new { v.YouTubeVideoId, v.CourseId }).IsUnique();
         });
 
         modelBuilder.Entity<StudySession>(e =>

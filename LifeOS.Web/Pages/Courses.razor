@@ -1,0 +1,153 @@
+@* Courses.razor — pagina "Corsi" (/courses): i tuoi corsi con l'avanzamento, l'aggiunta di un corso da una
+   playlist di YouTube e l'import della cronologia di YouTube esportata da Google Takeout.
+   Tutti i dati passano dall'API (/api/courses), mai direttamente dal database (CLAUDE.md §6). *@
+@page "/courses"
+@using LifeOS.Web.Models
+@inject HttpClient Http
+
+<PageTitle>Corsi</PageTitle>
+
+<h1>Corsi</h1>
+
+@* ─── 1. Aggiungi un corso da YouTube ─── *@
+<h2 class="h5 mt-4">Aggiungi un corso da YouTube</h2>
+<p class="text-muted small mb-2">
+    Incolla il link di una playlist (contiene "list="): titolo, video e durata totale li legge LifeOS.
+</p>
+<div class="row g-2">
+    <div class="col-md-6">
+        <input class="form-control" placeholder="Link della playlist" @bind="playlistUrl" disabled="@busy" />
+    </div>
+    <div class="col-md-3">
+        <input class="form-control" placeholder="Argomento (facoltativo)" @bind="topic" disabled="@busy" />
+    </div>
+    <div class="col-md-3">
+        <button class="btn btn-primary w-100" @onclick="AddPlaylistAsync" disabled="@(busy || string.IsNullOrWhiteSpace(playlistUrl))">
+            Aggiungi corso
+        </button>
+    </div>
+</div>
+
+@* ─── 2. Importa la cronologia ─── *@
+<h2 class="h5 mt-4">Aggiorna i progressi da YouTube</h2>
+<p class="text-muted small mb-2">
+    Scarica la cronologia da <a href="https://takeout.google.com" target="_blank" rel="noopener">Google Takeout</a>
+    (solo YouTube → cronologia, formato <strong>JSON</strong>) e scegli il file <code>watch-history.json</code>.
+    Contano solo i video dei corsi qui sotto: il resto della cronologia viene ignorato.
+</p>
+<InputFile class="form-control" accept=".json" OnChange="ImportHistoryAsync" disabled="@busy" />
+
+@if (message is not null)
+{
+    <div class="alert alert-success mt-3">@message</div>
+}
+@if (error is not null)
+{
+    <div class="alert alert-danger mt-3">@error</div>
+}
+
+@* ─── 3. Elenco dei corsi ─── *@
+<h2 class="h5 mt-4">I tuoi corsi</h2>
+@if (courses is null)
+{
+    <p><em>Caricamento...</em></p>
+}
+else if (courses.Count == 0)
+{
+    <p>Nessun corso. Aggiungine uno da YouTube o dalla chat.</p>
+}
+else
+{
+    <table class="table align-middle">
+        <thead>
+            <tr><th>Corso</th><th>Piattaforma</th><th>Ore</th><th>Video visti</th><th style="width: 25%">Avanzamento</th></tr>
+        </thead>
+        <tbody>
+            @foreach (var c in courses)
+            {
+                var percent = c.TotalHours > 0 ? Math.Min(100, (int)Math.Round(c.HoursDone / c.TotalHours * 100)) : 0;
+                <tr>
+                    <td>
+                        @c.Title
+                        <div class="small text-muted">@c.Topic</div>
+                    </td>
+                    <td>@c.Platform</td>
+                    <td>@c.HoursDone.ToString("0.#") / @c.TotalHours.ToString("0.#")</td>
+                    <td>@(c.Videos > 0 ? $"{c.VideosWatched} / {c.Videos}" : "—")</td>
+                    <td>
+                        @* Barra di Bootstrap: aria-valuenow serve ai lettori di schermo. *@
+                        <div class="progress" role="progressbar" aria-label="Avanzamento di @c.Title" aria-valuenow="@percent" aria-valuemin="0" aria-valuemax="100">
+                            <div class="progress-bar @(c.IsCompleted ? "bg-success" : "")" style="width: @percent%">@percent%</div>
+                        </div>
+                    </td>
+                </tr>
+            }
+        </tbody>
+    </table>
+}
+
+@code {
+    // Limite del file della cronologia: uguale a quello dell'API (100 MB).
+    private const long MaxHistoryBytes = 100_000_000;
+
+    private List<CourseItem>? courses;
+    private string playlistUrl = "";
+    private string topic = "";
+    private bool busy;
+    private string? message;
+    private string? error;
+
+    // All'apertura della pagina carica i corsi.
+    protected override Task OnInitializedAsync() => LoadAsync();
+
+    private async Task LoadAsync()
+    {
+        try { courses = await Http.GetFromJsonAsync<List<CourseItem>>("api/courses"); }
+        catch (HttpRequestException) { error = "Impossibile caricare i corsi. L'API è avviata?"; }
+    }
+
+    // POST /api/courses/youtube: l'API legge la playlist da YouTube e crea il corso.
+    private async Task AddPlaylistAsync()
+    {
+        busy = true; message = null; error = null;
+        try
+        {
+            var response = await Http.PostAsJsonAsync("api/courses/youtube", new { url = playlistUrl, topic });
+            if (response.IsSuccessStatusCode)
+            {
+                message = "Corso aggiunto.";
+                playlistUrl = ""; topic = "";
+                await LoadAsync();
+            }
+            else error = $"Corso non aggiunto: {await response.Content.ReadAsStringAsync()}";
+        }
+        catch (HttpRequestException) { error = "Corso non aggiunto. L'API è avviata?"; }
+        finally { busy = false; }
+    }
+
+    // POST /api/courses/youtube/history: invia watch-history.json e mostra il riepilogo.
+    private async Task ImportHistoryAsync(InputFileChangeEventArgs e)
+    {
+        busy = true; message = null; error = null;
+        try
+        {
+            using var content = new MultipartFormDataContent();
+            using var stream = e.File.OpenReadStream(MaxHistoryBytes);
+            content.Add(new StreamContent(stream), "file", e.File.Name);
+            var response = await Http.PostAsync("api/courses/youtube/history", content);
+            if (!response.IsSuccessStatusCode)
+            {
+                error = $"Import non riuscito: {await response.Content.ReadAsStringAsync()}";
+                return;
+            }
+            var r = await response.Content.ReadFromJsonAsync<WatchHistoryResultItem>();
+            message = r is null ? "Import completato." :
+                $"Lette {r.EntriesRead} righe: {r.NewlyWatched} video dei corsi visti per la prima volta, " +
+                $"{r.SessionsCreated} sessioni di studio ({r.MinutesAdded} minuti), {r.CoursesCompleted} corsi completati.";
+            await LoadAsync();
+        }
+        catch (IOException) { error = "Il file supera i 100 MB."; }
+        catch (HttpRequestException) { error = "Import non riuscito. L'API è avviata?"; }
+        finally { busy = false; }
+    }
+}

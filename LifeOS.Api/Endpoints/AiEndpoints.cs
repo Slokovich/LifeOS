@@ -1,5 +1,6 @@
 using LifeOS.Api.Agents;       // BookAgent, OrchestratorAgent
 using LifeOS.Api.Dtos;         // ChatMessageDto
+using LifeOS.Api.Services;     // NotionPublisher
 
 namespace LifeOS.Api.Endpoints;
 
@@ -17,6 +18,24 @@ public static class AiEndpoints
         {
             if (Validate(messages) is string error) return Results.BadRequest(error);
             try { return Results.Ok(await orchestrator.AskAsync(Trim(messages))); }
+            catch (Exception ex) { return Results.Problem($"{ex.GetType().Name}: {ex.Message}"); }
+        });
+
+        // POST /api/recap?month=2026-11 → recap del mese scritto dagli agenti Libri e Apprendimento e unito
+        // dall'orchestratore e pubblicato su Notion via MCP (Services/RecapService.cs). Lo stesso recap parte da solo
+        // il 1° del mese (RecapScheduler): questo endpoint serve per rifarlo a mano o per un mese passato.
+        // Se il mese è già su Notion la pagina viene AGGIORNATA, non duplicata.
+        // POST e non GET perché costa token (3+ chiamate a Claude) e scrive su Notion.
+        // Senza "month" usa il mese scorso; publish=false genera il recap senza pubblicarlo (per le prove).
+        app.MapPost("/api/recap", async (string? month, bool? publish, RecapService recaps) =>
+        {
+            var today = DateOnly.FromDateTime(DateTime.Today);
+            var target = today.AddMonths(-1);
+            if (month is not null && !DateOnly.TryParseExact(month + "-01", "yyyy-MM-dd", out target))
+                return Results.BadRequest("Il mese va scritto come anno-mese, per esempio 2026-11.");
+            if (target > today)
+                return Results.BadRequest("Il mese non può essere nel futuro.");
+            try { return Results.Ok(await recaps.CreateAsync(target.Year, target.Month, publish != false)); }
             catch (Exception ex) { return Results.Problem($"{ex.GetType().Name}: {ex.Message}"); }
         });
 
